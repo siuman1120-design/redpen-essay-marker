@@ -173,8 +173,9 @@
 </head>
 <body class="surface-bg text-main h-screen flex flex-col overflow-hidden">
 
-  <!-- Hidden file input -->
+  <!-- Hidden file inputs -->
   <input id="fileInput" type="file" accept="image/*,.pdf" multiple class="hidden" />
+  <input id="addPageInput" type="file" accept="image/*,.pdf" multiple class="hidden" />
 
   <!-- TOP HEADER -->
   <header class="no-print surface-card border-b surface-border px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-30">
@@ -244,11 +245,15 @@
     <!-- LEFT RAIL: BATCH QUEUE (Desktop) -->
     <aside id="queueRail" class="no-print hidden lg:flex lg:w-60 xl:w-64 shrink-0 flex-col surface-sidebar border-r surface-border min-h-0">
       <!-- Dropzone -->
-      <div id="dropZone" class="p-3 border-b surface-border">
-        <button id="dropZoneBtn" class="w-full py-3 px-2.5 rounded-lg border-2 border-dashed surface-border surface-card text-center hover:opacity-90 transition cursor-pointer">
+      <div id="dropZone" class="p-3 border-b surface-border space-y-2">
+        <button id="dropZoneBtn" class="w-full py-2.5 px-2.5 rounded-lg border-2 border-dashed surface-border surface-card text-center hover:opacity-90 transition cursor-pointer">
           <div class="text-xs font-semibold">Drop Scans / PDF Here</div>
-          <div class="text-[11px] text-muted mt-0.5">一次過拖入多張相或 Multi-page PDF</div>
+          <div class="text-[11px] text-muted mt-0.5">一次過拖入多頁相片或 PDF</div>
         </button>
+        <label class="flex items-center gap-1.5 text-[11px] text-muted cursor-pointer select-none px-0.5" title="When checked, selecting multiple images at once groups them as Page 1, 2, 3 of ONE student essay">
+          <input id="chkGroupUpload" type="checkbox" checked class="accent-red-700 cursor-pointer" />
+          <span>多張相合併為同一篇文（多頁）</span>
+        </label>
       </div>
 
       <!-- Queue Filter & Count -->
@@ -320,6 +325,16 @@
         </div>
       </div>
 
+      <!-- Multi-Page Strip Bar (Page 1 | Page 2 | + 加頁 | Split) -->
+      <div id="pageStripBar" class="no-print hidden surface-sidebar border-b surface-border px-3 py-1.5 flex items-center justify-between gap-2 text-xs shrink-0 overflow-x-auto thin-scroll">
+        <div id="pageTabsList" class="flex items-center gap-1.5 whitespace-nowrap"></div>
+        <div class="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+          <button id="btnAddPageToEssay" title="Append another scanned page to THIS student's essay" class="px-2 py-0.5 rounded-md border surface-border surface-card text-[11px] font-semibold hover:opacity-85 cursor-pointer">+ 加頁到此文</button>
+          <button id="btnSplitFromPage" title="Split from current page onward into a separate essay" class="hidden px-2 py-0.5 rounded-md border surface-border surface-card text-[11px] font-medium text-muted hover:text-main cursor-pointer">✂ 從此頁拆開</button>
+          <button id="btnRemoveCurrentPage" title="Remove only this page from the essay" class="hidden px-1.5 py-0.5 rounded-md text-[11px] text-muted hover:text-red-600 cursor-pointer">刪頁</button>
+        </div>
+      </div>
+
       <!-- Draw Mode Banner -->
       <div id="drawModeBanner" class="hidden px-3 py-1.5 text-xs font-medium flex items-center justify-between" style="background: rgba(185, 28, 28, 0.12); color: #b91c1c;">
         <span>Draw mode active: Click and drag over any phrase on the essay to add a custom highlight &amp; English margin note.</span>
@@ -334,10 +349,10 @@
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           </div>
           <h2 class="text-base font-bold">Upload Student Essays to Start</h2>
-          <p class="text-xs text-muted mt-1.5 leading-relaxed">Drag and drop multiple scanned essay photos (JPG/PNG) or a multi-page PDF. RedPen highlights errors directly on each page and writes concise English margin notes ready to copy onto students' true copies.</p>
+          <p class="text-xs text-muted mt-1.5 leading-relaxed">Drag and drop multiple scanned essay photos (JPG/PNG) or a multi-page PDF. RedPen grades all pages of an essay together so you get ONE holistic overall comment plus per-page highlights.</p>
           <div class="mt-4 flex items-center justify-center gap-2">
             <button id="btnEmptyUpload" class="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer" style="background:#b91c1c; color:#fff;">Upload Scans</button>
-            <button id="btnEmptyDemo" class="px-3.5 py-2 rounded-lg text-xs font-semibold border surface-border surface-card cursor-pointer">Load 2 Demo Essays</button>
+            <button id="btnEmptyDemo" class="px-3.5 py-2 rounded-lg text-xs font-semibold border surface-border surface-card cursor-pointer">Load Demo Essays</button>
           </div>
         </div>
 
@@ -366,8 +381,8 @@
               <span>Ready</span>
             </div>
           </div>
-          <button id="btnRegradeOne" title="Grade / Re-grade this essay with AI" class="no-print px-2.5 py-1.5 rounded-lg text-xs font-semibold border surface-border hover:opacity-85 cursor-pointer shrink-0">
-            Grade Page
+          <button id="btnRegradeOne" title="Grade / Re-grade ALL pages of this essay together" class="no-print px-2.5 py-1.5 rounded-lg text-xs font-semibold border surface-border hover:opacity-85 cursor-pointer shrink-0">
+            Grade Essay
           </button>
         </div>
 
@@ -383,12 +398,15 @@
           <button id="btnToggleAllCopied" title="Mark all notes as copied or reset" class="no-print text-[11px] text-muted hover:text-main underline cursor-pointer shrink-0">All ✓</button>
         </div>
 
-        <!-- Category Filter Tabs -->
-        <div class="no-print flex items-center gap-1 pt-0.5 overflow-x-auto thin-scroll">
-          <button data-nfilter="all" class="nfilter-btn px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer">All</button>
-          <button data-nfilter="grammar" class="nfilter-btn px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer">Grammar</button>
-          <button data-nfilter="logic" class="nfilter-btn px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer">Logic / Contradiction</button>
-          <button data-nfilter="structure" class="nfilter-btn px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer">Structure</button>
+        <!-- Category Filter Tabs + Page Scope -->
+        <div class="no-print flex items-center justify-between gap-1 pt-0.5 overflow-x-auto thin-scroll">
+          <div class="flex items-center gap-1">
+            <button data-nfilter="all" class="nfilter-btn px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer">All</button>
+            <button data-nfilter="grammar" class="nfilter-btn px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer">Grammar</button>
+            <button data-nfilter="logic" class="nfilter-btn px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer">Logic</button>
+            <button data-nfilter="structure" class="nfilter-btn px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer">Structure</button>
+          </div>
+          <button id="btnTogglePageScope" title="Toggle between current page notes vs all pages of this essay" class="hidden px-2 py-1 rounded-md border surface-border text-[10px] font-bold cursor-pointer shrink-0">本頁</button>
         </div>
       </div>
 
@@ -401,10 +419,10 @@
           </button>
           <div class="flex items-center gap-2">
             <button id="btnEditOverall" class="no-print text-[11px] font-medium text-muted hover:text-main cursor-pointer">Edit</button>
-            <button id="btnCopyOverall" class="no-print text-[11px] font-semibold text-muted hover:text-main cursor-pointer">Copy</button>
+            <button id="btnCopyOverall" class="no-print text-[11px] font-semibold text-muted hover:text-main cursor-pointer">複製</button>
             <label class="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer select-none">
               <input id="chkOverallCopied" type="checkbox" class="w-3.5 h-3.5 accent-green-600 cursor-pointer" />
-              <span id="lblOverallCopied" class="text-muted">Copy</span>
+              <span id="lblOverallCopied" class="text-muted">已抄</span>
             </label>
           </div>
         </div>
@@ -680,19 +698,21 @@
       config: loadConfig(),
       essays: [],          // Array of EssayItem
       activeId: null,      // Current essay id
+      activePageIdx: 0,    // 0-indexed page within active essay
       selectedNoteId: null,
       handCopyMode: true,  // Start with True Copy mode highlighted or toggleable
       labelMode: 'active', // 'active' | 'all' | 'off'
       visibleCats: { grammar: true, logic: true, structure: true },
       queueFilter: 'all',
       noteFilter: 'all',
+      noteScope: 'page',   // 'page' (current page notes) | 'all' (all pages of essay)
       zoom: 1,             // 'fit' or number
       zoomMode: 'fit',
       isGradingBatch: false,
       stopBatchFlag: false,
       drawMode: false,
       mobileTab: 'image',  // 'image' | 'notes'
-      editingNote: null,   // { essayId, noteId | null, box_2d }
+      editingNote: null,   // { essayId, noteId | null, page, box_2d }
       overallMode: 'short', // 'short' | 'full' | 'clo'
       overallCollapsed: false,
       overallEditing: false
@@ -702,6 +722,7 @@
     const $ = (id) => document.getElementById(id);
     const el = {
       fileInput: $('fileInput'),
+      addPageInput: $('addPageInput'),
       btnUpload: $('btnUpload'),
       btnGradeAll: $('btnGradeAll'),
       btnGradeAllText: $('btnGradeAllText'),
@@ -716,6 +737,7 @@
       mobileQueueBar: $('mobileQueueBar'),
       dropZone: $('dropZone'),
       dropZoneBtn: $('dropZoneBtn'),
+      chkGroupUpload: $('chkGroupUpload'),
       queueSummary: $('queueSummary'),
       queueList: $('queueList'),
       btnLoadDemos: $('btnLoadDemos'),
@@ -730,6 +752,11 @@
       btnZoomFit: $('btnZoomFit'),
       btnZoomIn: $('btnZoomIn'),
       btnExportPng: $('btnExportPng'),
+      pageStripBar: $('pageStripBar'),
+      pageTabsList: $('pageTabsList'),
+      btnAddPageToEssay: $('btnAddPageToEssay'),
+      btnSplitFromPage: $('btnSplitFromPage'),
+      btnRemoveCurrentPage: $('btnRemoveCurrentPage'),
       drawModeBanner: $('drawModeBanner'),
       btnCancelDraw: $('btnCancelDraw'),
       imageViewport: $('imageViewport'),
@@ -748,6 +775,7 @@
       copyProgressFill: $('copyProgressFill'),
       copyProgressLabel: $('copyProgressLabel'),
       btnToggleAllCopied: $('btnToggleAllCopied'),
+      btnTogglePageScope: $('btnTogglePageScope'),
       overallCard: $('overallCard'),
       btnToggleOverallCollapse: $('btnToggleOverallCollapse'),
       overallChevron: $('overallChevron'),
@@ -948,6 +976,7 @@
 
             annotations.push({
               id: uid('note'),
+              page: spec.pageNum || 1,
               category: seg.annotation.category,
               subtype: seg.annotation.subtype || '',
               quote: seg.text.trim(),
@@ -974,6 +1003,13 @@
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 28, H);
 
+      // Page number footer
+      if (spec.pageLabel) {
+        ctx.fillStyle = '#78716c';
+        ctx.font = '600 14px -apple-system, sans-serif';
+        ctx.fillText(spec.pageLabel, W - 120, H - 24);
+      }
+
       // Sort annotations strictly top-to-bottom
       annotations.sort((a, b) => a.box_2d[0] - b.box_2d[0] || a.box_2d[1] - b.box_2d[1]);
 
@@ -986,7 +1022,9 @@
     }
 
     function createDemoEssays() {
-      const demo1Spec = {
+      const demo1Page1 = {
+        pageNum: 1,
+        pageLabel: 'Page 1 / 2',
         studentName: 'Chan Siu Ming (07)',
         studentClass: '4A',
         date: '12 Dec 2026',
@@ -1032,9 +1070,20 @@
                   fix: 'spend class time playing mobile games instead of taking notes'
                 }
               },
-              { text: ' instead of listening to teachers. As a result, their exam performance drops quickly.' }
+              { text: ' instead of listening to teachers. As a result, their exam performance drops quickly and teachers waste valuable time reminding students to put away their devices.' }
             ]
-          },
+          }
+        ]
+      };
+
+      const demo1Page2 = {
+        pageNum: 2,
+        pageLabel: 'Page 2 / 2',
+        studentName: 'Chan Siu Ming (07)',
+        studentClass: '4A',
+        date: '12 Dec 2026',
+        topic: '(Continued) Should smartphones be banned in secondary schools?',
+        paragraphs: [
           {
             segments: [
               {
@@ -1043,7 +1092,7 @@
                   category: 'structure',
                   subtype: 'Topic Sentence',
                   handcopy_note: 'Confusing transition! Use a concession (e.g. Admittedly...).',
-                  detail: 'Guiding Question: Your thesis argues for a total ban — why does this paragraph open like a supporting argument FOR phones? Frame it as a counterargument you will rebut.',
+                  detail: 'Guiding Question: Your thesis on Page 1 argues for a total ban — why does this paragraph open like a supporting argument FOR phones? Frame it as a counterargument you will rebut.',
                   fix: 'Admittedly, some argue that smartphones can support learning.'
                 }
               },
@@ -1052,9 +1101,9 @@
                 text: 'helps students concentrate much better in every lesson.',
                 annotation: {
                   category: 'logic',
-                  subtype: 'Contradiction',
-                  handcopy_note: 'Contradicts Para 1 & 2! Do phones ruin focus or improve it?',
-                  detail: 'Direct Contradiction: In Para 1–2 you claimed phones destroy classroom concentration, yet here you claim they help students concentrate better in every lesson. Clarify your stance or rebut this claim.',
+                  subtype: 'Cross-Page Contradiction',
+                  handcopy_note: 'Contradicts Page 1! Do phones ruin focus or improve it?',
+                  detail: 'Direct Cross-Page Contradiction: On Page 1 (Para 1–2) you argued phones destroy classroom concentration, yet here on Page 2 you claim they help students concentrate better in every lesson. Clarify your stance or rebut this claim.',
                   fix: ''
                 }
               },
@@ -1079,8 +1128,8 @@
                 annotation: {
                   category: 'structure',
                   subtype: 'Conclusion Link',
-                  handcopy_note: 'Weak ending — restate your clear stance!',
-                  detail: 'Guiding Question: After reading your conclusion, is your final stance for or against a school ban? Restate your thesis clearly and summarise your main reasons.',
+                  handcopy_note: 'Weak ending — restate your clear stance from Page 1!',
+                  detail: 'Guiding Question: After reading both pages, is your final stance for or against a school ban? Restate your thesis clearly and summarise your main reasons.',
                   fix: 'In conclusion, schools should ban smartphones during lessons to protect student focus.'
                 }
               },
@@ -1091,6 +1140,8 @@
       };
 
       const demo2Spec = {
+        pageNum: 1,
+        pageLabel: 'Page 1 / 1',
         studentName: 'Leung Wing Yan (14)',
         studentClass: '4A',
         date: '12 Dec 2026',
@@ -1172,40 +1223,42 @@
         ]
       };
 
-      const d1 = generateHandwrittenEssayCanvas(demo1Spec);
+      const d1p1 = generateHandwrittenEssayCanvas(demo1Page1);
+      const d1p2 = generateHandwrittenEssayCanvas(demo1Page2);
       const d2 = generateHandwrittenEssayCanvas(demo2Spec);
 
       return [
         {
           id: uid('essay'),
-          name: '4A_07_Chan_Siu_Ming.jpg',
-          imageDataUrl: d1.imageDataUrl,
-          width: d1.width,
-          height: d1.height,
+          name: '4A_07_Chan_Siu_Ming (2 pages)',
+          pages: [
+            { id: uid('page'), imageDataUrl: d1p1.imageDataUrl, width: d1p1.width, height: d1p1.height },
+            { id: uid('page'), imageDataUrl: d1p2.imageDataUrl, width: d1p2.width, height: d1p2.height }
+          ],
           status: 'done',
           isDemo: true,
-          overallComment: 'Good attempt with clear awareness of both sides of the issue. However, Para 3 directly contradicts your thesis in Para 1–2 — remember to rebut counterarguments instead of agreeing with them! Also proofread SVA and spelling carefully.',
+          overallComment: 'Good attempt with clear awareness of both sides of the smartphone debate. However, Para 3 on Page 2 directly contradicts your thesis on Page 1 — remember to rebut counterarguments instead of agreeing with them! Next time, support your points with concrete classroom examples and proofread SVA and spelling carefully.',
           overall: {
-            short: 'Good effort with clear ideas, but Para 3 contradicts your stance in Para 1–2! Rebut counterarguments clearly and proofread SVA and spelling.',
-            full: 'Good attempt with clear awareness of both sides of the smartphone debate. However, Para 3 directly contradicts your thesis in Para 1–2 — remember to rebut counterarguments instead of agreeing with them! Next time, support your points with concrete classroom examples and proofread SVA and spelling carefully.',
-            strength: 'Clear opening stance and relevant school context.',
-            improve: 'Para 3 contradicts Para 1–2; informal phrasing ("super long time") lacks concrete evidence.',
-            next_step: 'Use a concession + rebuttal structure in Para 3 and check SVA & spelling before handing in.',
+            short: 'Good effort across both pages, but Page 2 (Para 3) contradicts your stance on Page 1! Rebut counterarguments clearly and proofread SVA and spelling.',
+            full: 'Good attempt with clear awareness of both sides of the smartphone debate. However, Para 3 on Page 2 directly contradicts your thesis on Page 1 — remember to rebut counterarguments instead of agreeing with them! Next time, support your points with concrete classroom examples and proofread SVA and spelling carefully.',
+            strength: 'Clear opening stance on Page 1 and relevant school context.',
+            improve: 'Page 2 (Para 3) contradicts Page 1; informal phrasing ("super long time") lacks concrete evidence.',
+            next_step: 'Use a concession + rebuttal structure on Page 2 and check SVA & spelling before handing in.',
             clo: {
-              content: '4/7 — Relevant ideas, but the contradiction in Para 3 weakens your overall stance.',
+              content: '4/7 — Relevant ideas, but the cross-page contradiction on Page 2 weakens your overall stance.',
               language: '4/7 — Clear meaning overall; watch SVA ("people disagrees"), word form ("effects"), and spelling.',
               organization: '4/7 — Clear 4-paragraph layout, but Para 3 needs a concession marker and conclusion should restate your thesis.'
             }
           },
           overallCopied: false,
-          annotations: d1.annotations
+          annotations: [...d1p1.annotations, ...d1p2.annotations]
         },
         {
           id: uid('essay'),
-          name: '4A_14_Leung_Wing_Yan.jpg',
-          imageDataUrl: d2.imageDataUrl,
-          width: d2.width,
-          height: d2.height,
+          name: '4A_14_Leung_Wing_Yan',
+          pages: [
+            { id: uid('page'), imageDataUrl: d2.imageDataUrl, width: d2.width, height: d2.height }
+          ],
           status: 'done',
           isDemo: true,
           overallComment: 'Clear letter format and relevant Hong Kong context. Watch out for overgeneralisations ("never feel any stress") and resolve the contradiction between cancelling exams and needing exam scores for university admission.',
@@ -1267,8 +1320,10 @@
       return { imageDataUrl: c.toDataURL('image/jpeg', 0.88), width: w, height: h };
     }
 
-    async function rotateImage90(essay) {
-      const img = await loadImage(essay.imageDataUrl);
+    async function rotateImage90(essay, pageIdx = 0) {
+      const pageObj = essay?.pages?.[pageIdx];
+      if (!pageObj) return;
+      const img = await loadImage(pageObj.imageDataUrl);
       const c = document.createElement('canvas');
       c.width = img.height;
       c.height = img.width;
@@ -1276,13 +1331,16 @@
       ctx.translate(c.width / 2, c.height / 2);
       ctx.rotate(Math.PI / 2);
       ctx.drawImage(img, -img.width / 2, -img.height / 2);
-      essay.imageDataUrl = c.toDataURL('image/jpeg', 0.9);
-      essay.width = c.width;
-      essay.height = c.height;
-      // Rotate existing boxes 90 deg CW: (ymin, xmin, ymax, xmax) -> (xmin, 1000-ymax, xmax, 1000-ymin)
+      pageObj.imageDataUrl = c.toDataURL('image/jpeg', 0.9);
+      pageObj.width = c.width;
+      pageObj.height = c.height;
+      const pageNum = pageIdx + 1;
+      // Rotate existing boxes on this page 90 deg CW: (ymin, xmin, ymax, xmax) -> (xmin, 1000-ymax, xmax, 1000-ymin)
       essay.annotations.forEach(n => {
-        const [ymin, xmin, ymax, xmax] = n.box_2d;
-        n.box_2d = [xmin, 1000 - ymax, xmax, 1000 - ymin];
+        if ((n.page || 1) === pageNum) {
+          const [ymin, xmin, ymax, xmax] = n.box_2d;
+          n.box_2d = [xmin, 1000 - ymax, xmax, 1000 - ymin];
+        }
       });
     }
 
@@ -1309,93 +1367,232 @@
       return pdfJsPromise;
     }
 
+    async function extractPdfPages(file) {
+      const pages = [];
+      showToast(`Reading PDF "${file.name}"...`, 4000);
+      const pdfjs = await ensurePdfJs();
+      const buf = await file.arrayBuffer();
+      const pdf = await pdfjs.getDocument({ data: buf }).promise;
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const viewport = page.getViewport({ scale: 2.0 });
+        const c = document.createElement('canvas');
+        c.width = viewport.width;
+        c.height = viewport.height;
+        const ctx = c.getContext('2d');
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        const normalized = await normalizeUploadedImage(c.toDataURL('image/jpeg', 0.9), 1800);
+        pages.push({ id: uid('page'), ...normalized });
+      }
+      return pages;
+    }
+
+    function createEmptyEssay(name, pages) {
+      return {
+        id: uid('essay'),
+        name,
+        pages,
+        status: 'pending',
+        overallComment: '',
+        overall: null,
+        overallCopied: false,
+        annotations: []
+      };
+    }
+
     async function handleFilesUpload(fileList) {
-      const files = Array.from(fileList || []);
+      const files = Array.from(fileList || []).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
       if (!files.length) return;
 
-      let addedCount = 0;
+      const groupAsOne = el.chkGroupUpload ? el.chkGroupUpload.checked : true;
       let firstNewId = null;
+      let totalPagesAdded = 0;
+      const batchImagePages = [];
+      let firstImageBaseName = '';
 
       for (const file of files) {
         if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
           try {
-            showToast(`Splitting PDF "${file.name}" into pages...`, 4000);
-            const pdfjs = await ensurePdfJs();
-            const buf = await file.arrayBuffer();
-            const pdf = await pdfjs.getDocument({ data: buf }).promise;
+            const pdfPages = await extractPdfPages(file);
+            if (!pdfPages.length) continue;
             const baseName = file.name.replace(/\.pdf$/i, '');
-            for (let p = 1; p <= pdf.numPages; p++) {
-              const page = await pdf.getPage(p);
-              const viewport = page.getViewport({ scale: 2.0 });
-              const c = document.createElement('canvas');
-              c.width = viewport.width;
-              c.height = viewport.height;
-              const ctx = c.getContext('2d');
-              await page.render({ canvasContext: ctx, viewport }).promise;
-              const normalized = await normalizeUploadedImage(c.toDataURL('image/jpeg', 0.9), 1800);
-              const item = {
-                id: uid('essay'),
-                name: `${baseName}_p${String(p).padStart(2, '0')}.jpg`,
-                imageDataUrl: normalized.imageDataUrl,
-                width: normalized.width,
-                height: normalized.height,
-                status: 'pending',
-                overallComment: '',
-                overallCopied: false,
-                annotations: []
-              };
+            if (groupAsOne) {
+              const item = createEmptyEssay(
+                pdfPages.length > 1 ? `${baseName} (${pdfPages.length} pages)` : baseName,
+                pdfPages
+              );
               state.essays.push(item);
               if (!firstNewId) firstNewId = item.id;
-              addedCount++;
+            } else {
+              pdfPages.forEach((pg, idx) => {
+                const item = createEmptyEssay(`${baseName}_p${String(idx + 1).padStart(2, '0')}`, [pg]);
+                state.essays.push(item);
+                if (!firstNewId) firstNewId = item.id;
+              });
             }
+            totalPagesAdded += pdfPages.length;
           } catch (err) {
-            showToast('PDF splitting needs a normal browser tab (or upload JPG/PNG scans directly).', 5000);
+            showToast('PDF splitting needs Chrome/Safari directly (or upload JPG/PNG photos).', 5000);
           }
-        } else if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(file.name)) {
+        } else if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|heic)$/i.test(file.name)) {
           try {
             const rawUrl = await fileToDataUrl(file);
             const normalized = await normalizeUploadedImage(rawUrl, 1800);
-            const item = {
-              id: uid('essay'),
-              name: file.name,
-              imageDataUrl: normalized.imageDataUrl,
-              width: normalized.width,
-              height: normalized.height,
-              status: 'pending',
-              overallComment: '',
-              overallCopied: false,
-              annotations: []
-            };
-            state.essays.push(item);
-            if (!firstNewId) firstNewId = item.id;
-            addedCount++;
+            const pgObj = { id: uid('page'), ...normalized };
+            if (groupAsOne) {
+              if (!firstImageBaseName) firstImageBaseName = file.name.replace(/\.[^.]+$/, '');
+              batchImagePages.push(pgObj);
+            } else {
+              const item = createEmptyEssay(file.name.replace(/\.[^.]+$/, ''), [pgObj]);
+              state.essays.push(item);
+              if (!firstNewId) firstNewId = item.id;
+            }
+            totalPagesAdded++;
           } catch (err) {
             showToast(`Could not read ${file.name}`, 3000);
           }
         }
       }
 
-      if (addedCount > 0) {
-        state.activeId = firstNewId;
-        state.selectedNoteId = null;
-        renderAll();
-        showToast(`Added ${addedCount} essay page${addedCount > 1 ? 's' : ''}. Click "Grade Pending" to mark!`);
+      if (batchImagePages.length > 0) {
+        const label = batchImagePages.length > 1
+          ? `${firstImageBaseName} (${batchImagePages.length} pages)`
+          : firstImageBaseName;
+        const item = createEmptyEssay(label, batchImagePages);
+        state.essays.push(item);
+        if (!firstNewId) firstNewId = item.id;
       }
+
+      if (totalPagesAdded > 0 && firstNewId) {
+        state.activeId = firstNewId;
+        state.activePageIdx = 0;
+        state.selectedNoteId = null;
+        state.overallEditing = false;
+        renderAll();
+        showToast(`已加入 ${totalPagesAdded} 頁！按「③ 開始 AI 改文」就會整篇批改並出 1 份統一總評。`);
+      }
+    }
+
+    async function appendPagesToActiveEssay(fileList) {
+      const essay = getActiveEssay();
+      if (!essay) return handleFilesUpload(fileList);
+      const files = Array.from(fileList || []).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      if (!files.length) return;
+
+      const added = [];
+      for (const file of files) {
+        if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+          try {
+            const pdfPages = await extractPdfPages(file);
+            added.push(...pdfPages);
+          } catch {
+            showToast('PDF reading failed; please upload JPG/PNG photos.', 4000);
+          }
+        } else if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|heic)$/i.test(file.name)) {
+          try {
+            const rawUrl = await fileToDataUrl(file);
+            const normalized = await normalizeUploadedImage(rawUrl, 1800);
+            added.push({ id: uid('page'), ...normalized });
+          } catch {}
+        }
+      }
+
+      if (!added.length) return;
+      const firstAddedIdx = essay.pages.length;
+      essay.pages.push(...added);
+      essay.status = 'pending';
+      essay.isDemo = false;
+      state.activePageIdx = firstAddedIdx;
+      renderAll();
+      showToast(`已加多 ${added.length} 頁入呢篇文（共 ${essay.pages.length} 頁），撳「Grade Essay」即可全篇整體批改！`);
+    }
+
+    function mergeEssayIntoPrev(essayId) {
+      const idx = state.essays.findIndex(e => e.id === essayId);
+      if (idx <= 0) return;
+      const prev = state.essays[idx - 1];
+      const cur = state.essays[idx];
+      const pageOffset = prev.pages.length;
+      prev.pages.push(...cur.pages);
+      const shifted = (cur.annotations || []).map(a => ({ ...a, page: (a.page || 1) + pageOffset }));
+      prev.annotations.push(...shifted);
+      prev.status = 'pending';
+      prev.isDemo = false;
+      state.essays.splice(idx, 1);
+      state.activeId = prev.id;
+      state.activePageIdx = pageOffset;
+      state.selectedNoteId = null;
+      renderAll();
+      showToast(`已將頁數併入「${prev.name}」（現共 ${prev.pages.length} 頁），可重新全篇批改！`);
+    }
+
+    function splitEssayFromCurrentPage() {
+      const essay = getActiveEssay();
+      if (!essay || essay.pages.length <= 1 || state.activePageIdx <= 0) return;
+      const splitIdx = state.activePageIdx;
+      const movingPages = essay.pages.splice(splitIdx);
+      const keptAnnotations = [];
+      const movedAnnotations = [];
+      essay.annotations.forEach(a => {
+        const p = a.page || 1;
+        if (p <= splitIdx) {
+          keptAnnotations.push(a);
+        } else {
+          movedAnnotations.push({ ...a, page: p - splitIdx });
+        }
+      });
+      essay.annotations = keptAnnotations;
+      essay.status = 'pending';
+
+      const newEssay = createEmptyEssay(`${essay.name.replace(/\s*\(\d+\s*pages\)$/i, '')}_Part2`, movingPages);
+      newEssay.annotations = movedAnnotations;
+      const curIdx = state.essays.findIndex(e => e.id === essay.id);
+      state.essays.splice(curIdx + 1, 0, newEssay);
+      state.activeId = newEssay.id;
+      state.activePageIdx = 0;
+      state.selectedNoteId = null;
+      renderAll();
+      showToast(`已從第 ${splitIdx + 1} 頁拆成新一篇作文！`);
+    }
+
+    function removeCurrentPageFromEssay() {
+      const essay = getActiveEssay();
+      if (!essay || essay.pages.length <= 1) return;
+      const rmIdx = state.activePageIdx;
+      const rmPageNum = rmIdx + 1;
+      essay.pages.splice(rmIdx, 1);
+      essay.annotations = essay.annotations
+        .filter(a => (a.page || 1) !== rmPageNum)
+        .map(a => ({ ...a, page: (a.page || 1) > rmPageNum ? (a.page || 1) - 1 : (a.page || 1) }));
+      state.activePageIdx = Math.min(rmIdx, essay.pages.length - 1);
+      state.selectedNoteId = null;
+      renderAll();
+      showToast(`已刪除第 ${rmPageNum} 頁（剩餘 ${essay.pages.length} 頁）。`);
     }
 
     // =========================================================================
     // AI VISION GRADING ENGINE (GEMINI & OPENAI)
     // =========================================================================
-    function buildGradingPrompt(cfg) {
+    function buildGradingPrompt(cfg, pageCount = 1) {
+      const perPageHint = pageCount > 1
+        ? `across ALL ${pageCount} pages combined (aim for ~3 to 6 high-value points per page, prioritising cross-page contradictions, weak reasoning, major grammar errors, and structural gaps)`
+        : '';
+
       const densityGuide = {
-        focused: '5 to 8 of the MOST important errors/issues (prioritize contradictions, weak reasoning, major grammar errors, and structural gaps so the teacher can copy notes quickly).',
-        balanced: '8 to 12 clear, high-value annotations.',
-        thorough: '12 to 16 thorough annotations covering grammar, logic, and structure.'
+        focused: pageCount > 1
+          ? `${Math.min(20, pageCount * 4)} to ${Math.min(28, pageCount * 6)} of the MOST important errors/issues ${perPageHint}.`
+          : '5 to 8 of the MOST important errors/issues (prioritize contradictions, weak reasoning, major grammar errors, and structural gaps so the teacher can copy notes quickly).',
+        balanced: pageCount > 1
+          ? `${Math.min(24, pageCount * 6)} to ${Math.min(34, pageCount * 8)} clear, high-value annotations across all ${pageCount} pages.`
+          : '8 to 12 clear, high-value annotations.',
+        thorough: pageCount > 1
+          ? `${Math.min(30, pageCount * 8)} to ${Math.min(42, pageCount * 10)} thorough annotations across all ${pageCount} pages.`
+          : '12 to 16 thorough annotations covering grammar, logic, and structure.'
       }[cfg.density] || '6 to 10 key annotations.';
 
       const styleGuide = {
-        balanced: 'For logic/structure issues, mix concise Socratic guiding questions (e.g., "How does this support your thesis?") with direct contradiction/weakness callouts (e.g., "Contradicts Para 1!"). For grammar/spelling, give concise teacher shorthand fixes (e.g., "SVA → don\'t", "sp. → necessary").',
-        guiding: 'Prefer Socratic guiding questions in the margin that prompt the student to rethink weak points, contradictions, or unclear links (e.g., "Does this contradict Para 1?", "What evidence proves this?"). Keep grammar notes brief.',
+        balanced: 'For logic/structure issues, mix concise Socratic guiding questions (e.g., "How does this support your thesis?") with direct contradiction/weakness callouts (e.g., "Contradicts Page 1!"). For grammar/spelling, give concise teacher shorthand fixes (e.g., "SVA → don\'t", "sp. → necessary").',
+        guiding: 'Prefer Socratic guiding questions in the margin that prompt the student to rethink weak points, contradictions, or unclear links (e.g., "Does this contradict Page 1?", "What evidence proves this?"). Keep grammar notes brief.',
         direct: 'Directly point out contradictions, unsupported claims, off-topic sentences, and grammar errors clearly and concisely so the teacher can transcribe them immediately.'
       }[cfg.style] || '';
 
@@ -1403,39 +1600,49 @@
         ? `\nTeacher's Essay Topic / Rubric:\n${cfg.rubric.trim()}\n`
         : '';
 
+      const multiPageBlock = pageCount > 1
+        ? `\nMULTI-PAGE ESSAY INSTRUCTIONS (CRITICAL):
+- You are given ${pageCount} consecutive scanned pages (Page 1 to Page ${pageCount}) of ONE SINGLE student essay.
+- Read ALL ${pageCount} pages continuously from Page 1 to Page ${pageCount} as ONE complete composition BEFORE writing your overall comment.
+- Produce ONE SINGLE holistic overall comment (overall_short, overall_comment, and overall_breakdown) evaluating the ENTIRE ${pageCount}-page essay as a whole (never write separate per-page overall comments).
+- Actively check for CROSS-PAGE contradictions (e.g., a claim on Page 2 or Page 3 contradicting the thesis or earlier paragraph on Page 1), repetition across pages, and whether the conclusion on the final page aligns with the opening thesis on Page 1.
+- For EVERY annotation, set "page" to the exact 1-indexed page number (integer from 1 to ${pageCount}) where that error appears, and set "box_2d" relative to THAT page image.\n`
+        : '';
+
       return `You are an experienced English teacher marking a scanned handwritten student essay (${cfg.level}).
 ALL feedback, margin notes, guiding questions, and the overall comment MUST be written in natural, authentic English suitable for a teacher to hand-copy directly onto the student's original paper ("true copy").
-${rubricBlock}
-Carefully read the handwritten essay in the image and identify ${densityGuide}
+${rubricBlock}${multiPageBlock}
+Carefully read the entire handwritten essay and identify ${densityGuide}
 
 Categorise every annotation into exactly one of these 3 categories:
 1. "grammar": Grammar, verb tense, subject-verb agreement, spelling, wrong word choice, or punctuation errors.
-2. "logic": Contradictions between sentences/paragraphs, unsupported generalisations, weak reasoning, circular logic, or off-topic claims.
+2. "logic": Contradictions between sentences/paragraphs (including across pages!), unsupported generalisations, weak reasoning, circular logic, or off-topic claims.
 3. "structure": Missing/weak topic sentences, abrupt paragraph transitions, poor cohesion, or weak conclusion link to the thesis.
 
 Style guidance: ${styleGuide}
 
 CRITICAL COORDINATE RULES:
-- For each annotation, provide "box_2d": [ymin, xmin, ymax, xmax] as integers from 0 to 1000, tightly enclosing the exact handwritten phrase/line on the page where the error or issue occurs (0,0 is top-left; 1000,1000 is bottom-right).
-- Sort the annotations array strictly from top to bottom of the page (ascending ymin).
-- Keep "handcopy_note" VERY concise (3–12 words max!) — natural margin shorthand a teacher can copy onto paper in 5 seconds (e.g., "SVA → disagree", "Contradicts Para 1!", "Why? Give a concrete example.", "Weak link to thesis").
+- For each annotation, provide "page" (integer 1 to ${pageCount}) and "box_2d": [ymin, xmin, ymax, xmax] as integers from 0 to 1000, tightly enclosing the exact handwritten phrase/line on THAT page where the error or issue occurs (0,0 is top-left; 1000,1000 is bottom-right).
+- Sort the annotations array strictly by page ascending (1 → ${pageCount}), then top to bottom within each page (ascending ymin).
+- Keep "handcopy_note" VERY concise (3–12 words max!) — natural margin shorthand a teacher can copy onto paper in 5 seconds (e.g., "SVA → disagree", "Contradicts Page 1!", "Why? Give a concrete example.", "Weak link to thesis").
 - Put the fuller English guiding question or contradiction diagnosis in "detail" (1–2 concise sentences).
 - Put an optional clean correction in "fix" (empty string if it's an open guiding question).
 
 Return ONLY valid JSON matching this exact structure:
 {
-  "overall_short": "1-2 ultra-concise, natural English sentences (max 30 words) for a teacher to handwrite quickly at the end of the essay (praise + top priority to fix).",
-  "overall_comment": "3-4 natural English sentences for a complete end-of-essay teacher comment (genuine strength + main logical/grammar issue + actionable advice for next time).",
+  "overall_short": "1-2 ultra-concise, natural English sentences (max 30 words) summarising the ENTIRE essay for the teacher to handwrite quickly at the end of the final page (praise + top priority to fix).",
+  "overall_comment": "3-4 natural English sentences for ONE complete end-of-essay teacher comment covering the whole essay (genuine strength + main logical/grammar issue across the essay + actionable advice for next time).",
   "overall_breakdown": {
-    "strength": "1 concise sentence stating what the student did well",
-    "improve": "1 concise sentence pinpointing the main weakness or contradiction to address",
+    "strength": "1 concise sentence stating what the student did well across the whole essay",
+    "improve": "1 concise sentence pinpointing the main weakness or cross-page contradiction to address",
     "next_step": "1 concrete, actionable target for the student's next essay",
-    "content_note": "Score/7 (HKDSE-style reference) + 1 short English comment on Content (ideas, relevance, logic)",
-    "language_note": "Score/7 (HKDSE-style reference) + 1 short English comment on Language (grammar, vocab, tone)",
-    "organization_note": "Score/7 (HKDSE-style reference) + 1 short English comment on Organization (structure, transitions, cohesion)"
+    "content_note": "Score/7 (HKDSE-style reference) + 1 short English comment on Content (ideas, relevance, logic across the whole essay)",
+    "language_note": "Score/7 (HKDSE-style reference) + 1 short English comment on Language (grammar, vocab, tone across the whole essay)",
+    "organization_note": "Score/7 (HKDSE-style reference) + 1 short English comment on Organization (overall structure, paragraphing, transitions)"
   },
   "annotations": [
     {
+      "page": 1,
       "category": "grammar" | "logic" | "structure",
       "subtype": "short 1-2 word label e.g. SVA, Tense, Spelling, Contradiction, Weak Evidence, Guiding Q, Topic Sentence",
       "quote": "exact handwritten phrase from the student essay",
@@ -1448,7 +1655,7 @@ Return ONLY valid JSON matching this exact structure:
 }`;
     }
 
-    function parseModelJson(rawText) {
+    function parseModelJson(rawText, pageCount = 1) {
       let txt = String(rawText || '').trim();
       const fenceMatch = txt.match(/```(?:json)?\s*([\s\S]*?)```/i);
       if (fenceMatch) txt = fenceMatch[1].trim();
@@ -1467,8 +1674,12 @@ Return ONLY valid JSON matching this exact structure:
           ymax = Math.max(ymin + 12, Math.min(1000, Math.round(ymax)));
           xmax = Math.max(xmin + 20, Math.min(1000, Math.round(xmax)));
           const cat = ['grammar', 'logic', 'structure'].includes(a.category) ? a.category : 'grammar';
+          let pageNum = parseInt(a.page, 10);
+          if (!Number.isFinite(pageNum) || pageNum < 1) pageNum = 1;
+          if (pageNum > pageCount) pageNum = pageCount;
           return {
             id: uid('note'),
+            page: pageNum,
             category: cat,
             subtype: a.subtype || CAT_META[cat].short,
             quote: a.quote || '',
@@ -1479,7 +1690,7 @@ Return ONLY valid JSON matching this exact structure:
             box_2d: [ymin, xmin, ymax, xmax]
           };
         })
-        .sort((a, b) => a.box_2d[0] - b.box_2d[0] || a.box_2d[1] - b.box_2d[1]);
+        .sort((a, b) => (a.page - b.page) || (a.box_2d[0] - b.box_2d[0]) || (a.box_2d[1] - b.box_2d[1]));
 
       const fullComment = parsed.overall_comment || parsed.overall_short || '';
       const shortComment = parsed.overall_short || fullComment;
@@ -1507,14 +1718,14 @@ Return ONLY valid JSON matching this exact structure:
     async function gradeEssayWithAI(essay) {
       const cfg = state.config;
       if (!cfg.apiKey || !cfg.apiKey.trim()) {
-        openSettingsModal('Please enter your Gemini or OpenAI API key first to grade scanned essays.');
+        openSettingsModal('Please enter your API key first to grade scanned essays.');
         throw new Error('NO_API_KEY');
       }
 
-      const base64Data = essay.imageDataUrl.split(',')[1];
-      const mimeMatch = essay.imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
-      const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-      const prompt = buildGradingPrompt(cfg);
+      const pages = essay.pages || [];
+      if (!pages.length) throw new Error('Essay has no pages.');
+      const pageCount = pages.length;
+      const prompt = buildGradingPrompt(cfg, pageCount);
 
       if (cfg.provider === 'gemini' || cfg.provider === 'vertex') {
         const isVertex = cfg.provider === 'vertex';
@@ -1532,14 +1743,19 @@ Return ONLY valid JSON matching this exact structure:
               responseMimeType: 'application/json'
             };
 
+        const parts = [{ text: prompt }];
+        pages.forEach((pg, idx) => {
+          const base64Data = pg.imageDataUrl.split(',')[1];
+          const mimeMatch = pg.imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
+          const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+          if (pageCount > 1) {
+            parts.push({ text: `--- PAGE ${idx + 1} of ${pageCount} ---` });
+          }
+          parts.push({ inline_data: { mime_type: mimeType, data: base64Data } });
+        });
+
         const body = {
-          contents: [{
-            role: 'user',
-            parts: [
-              { text: prompt },
-              { inline_data: { mime_type: mimeType, data: base64Data } }
-            ]
-          }],
+          contents: [{ role: 'user', parts }],
           generationConfig
         };
 
@@ -1553,14 +1769,14 @@ Return ONLY valid JSON matching this exact structure:
           throw new Error(`${isVertex ? 'Vertex AI' : 'Gemini API'} ${res.status}: ${errText.slice(0, 220)}`);
         }
         const json = await res.json();
-        const parts = json?.candidates?.[0]?.content?.parts || [];
-        const text = parts
+        const respParts = json?.candidates?.[0]?.content?.parts || [];
+        const text = respParts
           .filter(p => !p.thought && typeof p.text === 'string')
           .map(p => p.text)
           .join('')
           .trim();
         if (!text) throw new Error('Empty response from Gemini API.');
-        return parseModelJson(text);
+        return parseModelJson(text, pageCount);
       } else {
         const isOpenRouter = cfg.provider === 'openrouter';
         const url = isOpenRouter
@@ -1574,16 +1790,17 @@ Return ONLY valid JSON matching this exact structure:
           headers['HTTP-Referer'] = window.location.origin || 'https://siuman1120-design.github.io/redpen-essay-marker/';
           headers['X-Title'] = 'RedPen Studio';
         }
+        const content = [{ type: 'text', text: prompt }];
+        pages.forEach((pg, idx) => {
+          if (pageCount > 1) {
+            content.push({ type: 'text', text: `--- PAGE ${idx + 1} of ${pageCount} ---` });
+          }
+          content.push({ type: 'image_url', image_url: { url: pg.imageDataUrl, detail: 'high' } });
+        });
         const body = {
           model: cfg.model,
           response_format: { type: 'json_object' },
-          messages: [{
-            role: 'user',
-            content: [
-              { type: 'text', text: prompt },
-              { type: 'image_url', image_url: { url: essay.imageDataUrl, detail: 'high' } }
-            ]
-          }]
+          messages: [{ role: 'user', content }]
         };
         if (!/^google\/gemini-4/i.test(cfg.model || '')) {
           body.temperature = 0.2;
@@ -1600,7 +1817,7 @@ Return ONLY valid JSON matching this exact structure:
         const json = await res.json();
         const text = json?.choices?.[0]?.message?.content;
         if (!text) throw new Error('Empty response from API.');
-        return parseModelJson(text);
+        return parseModelJson(text, pageCount);
       }
     }
 
@@ -1680,10 +1897,13 @@ Return ONLY valid JSON matching this exact structure:
     // =========================================================================
     async function exportAnnotatedPng() {
       const essay = getActiveEssay();
-      if (!essay) return;
+      const pageObj = getActivePage();
+      if (!essay || !pageObj) return;
+      const curPageNum = state.activePageIdx + 1;
+      const pageTotal = essay.pages.length;
       showToast('Generating annotated PNG...', 2000);
 
-      const img = await loadImage(essay.imageDataUrl);
+      const img = await loadImage(pageObj.imageDataUrl);
       const imgW = img.naturalWidth || img.width;
       const imgH = img.naturalHeight || img.height;
       const marginW = Math.max(420, Math.round(imgW * 0.42));
@@ -1706,11 +1926,11 @@ Return ONLY valid JSON matching this exact structure:
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(imgW, 0); ctx.lineTo(imgW, c.height); ctx.stroke();
 
-      const visibleNotes = essay.annotations.filter(n => state.visibleCats[n.category]);
+      const pageNotes = essay.annotations.filter(n => (n.page || 1) === curPageNum && state.visibleCats[n.category]);
 
       // Draw highlights & numbered pins on essay image
-      visibleNotes.forEach((n, idx) => {
-        const num = idx + 1;
+      pageNotes.forEach((n) => {
+        const num = essay.annotations.findIndex(a => a.id === n.id) + 1;
         const meta = CAT_META[n.category] || CAT_META.grammar;
         const [ymin, xmin, ymax, xmax] = n.box_2d;
         const x = (xmin / 1000) * imgW;
@@ -1773,7 +1993,8 @@ Return ONLY valid JSON matching this exact structure:
       let curY = pad;
       const contentX = imgW + pad;
       const contentW = marginW - pad * 2;
-      curY = drawWrappedText(essay.name, contentX, curY, contentW, 24, '700 18px -apple-system, sans-serif', '#1c1917');
+      const pageSuffix = pageTotal > 1 ? ` — Page ${curPageNum}/${pageTotal}` : '';
+      curY = drawWrappedText(`${essay.name}${pageSuffix}`, contentX, curY, contentW, 24, '700 18px -apple-system, sans-serif', '#1c1917');
       curY = drawWrappedText('English Margin Notes (True Copy Reference)', contentX, curY + 2, contentW, 18, '500 13px -apple-system, sans-serif', '#78716c');
       curY += 12;
 
@@ -1787,7 +2008,7 @@ Return ONLY valid JSON matching this exact structure:
         ctx.strokeStyle = '#fecaca';
         ctx.lineWidth = 1;
         ctx.beginPath(); ctx.roundRect(contentX, curY, contentW, boxH, 8); ctx.fill(); ctx.stroke();
-        drawWrappedText('OVERALL COMMENT (END OF ESSAY):', contentX + 10, curY + 8, contentW - 20, 16, '700 11px -apple-system, sans-serif', '#b91c1c');
+        drawWrappedText('OVERALL COMMENT (WHOLE ESSAY):', contentX + 10, curY + 8, contentW - 20, 16, '700 11px -apple-system, sans-serif', '#b91c1c');
         let endY = curY + 26;
         linesArr.forEach(l => {
           endY = drawWrappedText(l, contentX + 10, endY, contentW - 20, 18, '500 13px -apple-system, sans-serif', '#1c1917') + 2;
@@ -1795,11 +2016,11 @@ Return ONLY valid JSON matching this exact structure:
         curY = Math.max(curY + boxH, endY + 8) + 14;
       }
 
-      // Draw each note in margin
-      visibleNotes.forEach((n, idx) => {
+      // Draw each note in margin for this page
+      pageNotes.forEach((n) => {
         if (curY > c.height - 60) return;
         const meta = CAT_META[n.category] || CAT_META.grammar;
-        const num = idx + 1;
+        const num = essay.annotations.findIndex(a => a.id === n.id) + 1;
 
         // Number pill
         ctx.fillStyle = meta.color;
@@ -1832,10 +2053,10 @@ Return ONLY valid JSON matching this exact structure:
       });
 
       const link = document.createElement('a');
-      link.download = `${essay.name.replace(/\.[^.]+$/, '')}_annotated.png`;
+      link.download = `${essay.name.replace(/\.[^.]+$/, '')}_p${curPageNum}_annotated.png`;
       link.href = c.toDataURL('image/png');
       link.click();
-      showToast('Annotated PNG exported!');
+      showToast(`Exported Page ${curPageNum} annotated PNG!`);
     }
 
     // =========================================================================
@@ -1845,10 +2066,21 @@ Return ONLY valid JSON matching this exact structure:
       return state.essays.find(e => e.id === state.activeId) || null;
     }
 
+    function getActivePage() {
+      const essay = getActiveEssay();
+      if (!essay || !essay.pages || !essay.pages.length) return null;
+      if (state.activePageIdx >= essay.pages.length) state.activePageIdx = essay.pages.length - 1;
+      if (state.activePageIdx < 0) state.activePageIdx = 0;
+      return essay.pages[state.activePageIdx];
+    }
+
     function getFilteredNotes(essay) {
       if (!essay) return [];
+      const curPageNum = state.activePageIdx + 1;
+      const isMulti = essay.pages && essay.pages.length > 1;
       return essay.annotations.filter(n => {
         if (state.noteFilter !== 'all' && n.category !== state.noteFilter) return false;
+        if (isMulti && state.noteScope === 'page' && (n.page || 1) !== curPageNum) return false;
         return true;
       });
     }
@@ -1907,10 +2139,13 @@ Return ONLY valid JSON matching this exact structure:
         el.queueList.innerHTML = `<div class="text-center py-6 px-3 text-xs text-muted">No essays in this view.</div>`;
       } else {
         el.queueList.innerHTML = filtered.map(essay => {
+          const globalIdx = state.essays.findIndex(x => x.id === essay.id);
           const isActive = essay.id === state.activeId;
           const total = essay.annotations.length;
           const copied = essay.annotations.filter(a => a.copied).length;
           const pct = total > 0 ? Math.round((copied / total) * 100) : 0;
+          const pgCount = essay.pages?.length || 1;
+          const thumbSrc = essay.pages?.[0]?.imageDataUrl || '';
 
           let statusBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold" style="background:rgba(120,113,108,0.14);">Pending</span>`;
           if (essay.status === 'grading') {
@@ -1923,20 +2158,26 @@ Return ONLY valid JSON matching this exact structure:
 
           return `
             <div data-essay-id="${essay.id}" title="${escapeHtml(essay.name)}" class="queue-item group flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition ${isActive ? 'surface-card shadow-sm' : 'border-transparent hover:surface-card'}" style="${isActive ? 'border-color: #b91c1c;' : ''}">
-              <img src="${essay.imageDataUrl}" alt="" class="w-10 h-13 object-cover rounded border surface-border shrink-0 bg-white" />
+              <div class="relative shrink-0">
+                <img src="${thumbSrc}" alt="" class="w-10 h-13 object-cover rounded border surface-border bg-white" />
+                ${pgCount > 1 ? `<span class="absolute -bottom-1 -right-1 px-1 py-0.2 rounded text-[9px] font-bold" style="background:#1c1917; color:#fff;">${pgCount}p</span>` : ''}
+              </div>
               <div class="min-w-0 flex-1">
                 <div class="text-xs font-semibold truncate">${escapeHtml(essay.name)}</div>
                 <div class="flex items-center justify-between gap-1 mt-1">
                   ${statusBadge}
-                  ${total > 0 ? `<span class="text-[10px] font-mono text-muted">${copied}/${total} ✓</span>` : ''}
+                  ${total > 0 ? `<span class="text-[10px] font-mono text-muted">${copied}/${total} ✓</span>` : `<span class="text-[10px] text-muted">${pgCount}p</span>`}
                 </div>
                 ${total > 0 ? `
                   <div class="w-full h-1 rounded-full mt-1.5 overflow-hidden" style="background:rgba(120,113,108,0.16);">
                     <div class="h-full" style="width:${pct}%; background:#16a34a;"></div>
                   </div>
                 ` : ''}
+                ${globalIdx > 0 ? `
+                  <button data-merge-prev="${essay.id}" title="Merge pages into the essay above so AI grades them together" class="mt-1 text-[10px] font-medium text-muted hover:text-main underline cursor-pointer">⤴ 併入上一篇</button>
+                ` : ''}
               </div>
-              <button data-remove-essay="${essay.id}" title="Remove essay" class="opacity-0 group-hover:opacity-100 p-1 text-muted hover:text-red-600 text-sm leading-none cursor-pointer">&times;</button>
+              <button data-remove-essay="${essay.id}" title="Remove essay" class="opacity-0 group-hover:opacity-100 p-1 text-muted hover:text-red-600 text-sm leading-none cursor-pointer self-start">&times;</button>
             </div>
           `;
         }).join('');
@@ -1947,9 +2188,11 @@ Return ONLY valid JSON matching this exact structure:
         const isActive = essay.id === state.activeId;
         const total = essay.annotations.length;
         const copied = essay.annotations.filter(a => a.copied).length;
+        const pgCount = essay.pages?.length || 1;
         return `
           <button data-essay-id="${essay.id}" class="queue-item inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border cursor-pointer shrink-0 ${isActive ? 'surface-card font-bold' : 'surface-border text-muted'}" style="${isActive ? 'border-color:#b91c1c;' : ''}">
-            <span class="max-w-[130px] truncate">${escapeHtml(essay.name)}</span>
+            <span class="max-w-[125px] truncate">${escapeHtml(essay.name)}</span>
+            ${pgCount > 1 ? `<span class="text-[10px] font-bold px-1 rounded" style="background:rgba(185,28,28,0.12); color:#b91c1c;">${pgCount}p</span>` : ''}
             ${essay.status === 'done' ? `<span class="text-[10px] font-mono opacity-80">${copied}/${total}</span>` : `<span class="text-[10px] opacity-70">•</span>`}
           </button>
         `;
@@ -1964,11 +2207,11 @@ Return ONLY valid JSON matching this exact structure:
         el.essayStageWrap.style.width = '';
         el.essayStageWrap.style.maxWidth = '100%';
         el.essayImg.style.width = 'auto';
-        el.essayImg.style.maxHeight = 'calc(100vh - 165px)';
+        el.essayImg.style.maxHeight = 'calc(100vh - 200px)';
         el.btnZoomFit.textContent = 'Fit';
       } else {
-        const essay = getActiveEssay();
-        const baseW = essay ? Math.min(essay.width, 920) : 820;
+        const pageObj = getActivePage();
+        const baseW = pageObj ? Math.min(pageObj.width, 920) : 820;
         const targetW = Math.round(baseW * state.zoom);
         el.essayStageWrap.style.maxWidth = 'none';
         el.essayStageWrap.style.width = `${targetW}px`;
@@ -1980,9 +2223,11 @@ Return ONLY valid JSON matching this exact structure:
 
     function renderActiveEssay() {
       const essay = getActiveEssay();
-      if (!essay) {
+      const pageObj = getActivePage();
+      if (!essay || !pageObj) {
         el.emptyState.classList.remove('hidden');
         el.essayStageWrap.classList.add('hidden');
+        el.pageStripBar.classList.add('hidden');
         el.essayTitleInput.value = '';
         el.essayMetaLine.textContent = 'No essay selected';
         el.overallCard.classList.add('hidden');
@@ -1993,15 +2238,35 @@ Return ONLY valid JSON matching this exact structure:
         return;
       }
 
+      const pageCount = essay.pages.length;
+      const curPageNum = state.activePageIdx + 1;
+
+      // Render Multi-Page Strip Bar
+      el.pageStripBar.classList.remove('hidden');
+      el.pageTabsList.innerHTML = essay.pages.map((pg, idx) => {
+        const pNum = idx + 1;
+        const isActivePg = idx === state.activePageIdx;
+        const pNotesCount = essay.annotations.filter(a => (a.page || 1) === pNum).length;
+        return `
+          <button data-page-idx="${idx}" class="page-tab-btn inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold border cursor-pointer transition"
+                  style="background:${isActivePg ? '#b91c1c' : 'var(--card, #fff)'}; color:${isActivePg ? '#fff' : 'var(--foreground, #1c1917)'}; border-color:${isActivePg ? '#b91c1c' : 'var(--border, #dfd9ce)'};">
+            <span>Page ${pNum}</span>
+            ${pNotesCount > 0 ? `<span class="text-[10px] opacity-85">(${pNotesCount})</span>` : ''}
+          </button>
+        `;
+      }).join('');
+      el.btnSplitFromPage.classList.toggle('hidden', !(pageCount > 1 && state.activePageIdx > 0));
+      el.btnRemoveCurrentPage.classList.toggle('hidden', pageCount <= 1);
+
       el.emptyState.classList.add('hidden');
       el.essayStageWrap.classList.remove('hidden');
-      if (el.essayImg.src !== essay.imageDataUrl) {
-        el.essayImg.src = essay.imageDataUrl;
+      if (el.essayImg.src !== pageObj.imageDataUrl) {
+        el.essayImg.src = pageObj.imageDataUrl;
       }
       applyZoom();
 
-      // Render overlay highlights on essay image
-      const visibleNotes = essay.annotations.filter(n => state.visibleCats[n.category]);
+      // Render overlay highlights ONLY for the currently active page
+      const visibleNotes = essay.annotations.filter(n => (n.page || 1) === curPageNum && state.visibleCats[n.category]);
       el.overlayLayer.innerHTML = visibleNotes.map((n) => {
         const globalNum = essay.annotations.findIndex(a => a.id === n.id) + 1;
         const meta = CAT_META[n.category] || CAT_META.grammar;
@@ -2036,23 +2301,25 @@ Return ONLY valid JSON matching this exact structure:
       const sCount = essay.annotations.filter(a => a.category === 'structure').length;
 
       if (essay.status === 'grading') {
-        el.essayMetaLine.innerHTML = `<span style="color:#b45309; font-weight:600;">AI is reading handwriting &amp; locating errors...</span>`;
+        el.essayMetaLine.innerHTML = `<span style="color:#b45309; font-weight:600;">AI is reading all ${pageCount} page${pageCount > 1 ? 's' : ''} holistically...</span>`;
       } else if (essay.status === 'error') {
         el.essayMetaLine.innerHTML = `<span style="color:#dc2626; font-weight:600;">${escapeHtml(essay.errorMsg || 'Grading failed')}</span>`;
       } else if (essay.status === 'pending') {
-        el.essayMetaLine.innerHTML = `<span>Pending AI grading · Click "Grade Page"</span>`;
+        el.essayMetaLine.innerHTML = `<span>${pageCount} page${pageCount > 1 ? 's' : ''} · Pending holistic grading</span>`;
       } else {
         el.essayMetaLine.innerHTML = `
-          <span>${essay.isDemo ? 'Demo · ' : ''}${essay.annotations.length} notes</span>
+          <span>${pageCount > 1 ? `${pageCount} pages · ` : ''}${essay.annotations.length} notes</span>
           <span>·</span>
           <span style="color:#dc2626;">${gCount} Gram</span>
           <span style="color:#2563eb;">${lCount} Logic</span>
           <span style="color:#0d9488;">${sCount} Struct</span>
         `;
       }
-      el.btnRegradeOne.textContent = essay.status === 'done' ? 'Re-grade' : 'Grade Page';
+      el.btnRegradeOne.textContent = essay.status === 'done'
+        ? (pageCount > 1 ? `Re-grade (${pageCount}p)` : 'Re-grade')
+        : (pageCount > 1 ? `Grade All ${pageCount}p` : 'Grade Essay');
 
-      // Copy Progress
+      // Copy Progress (across the whole essay)
       const total = essay.annotations.length;
       const copied = essay.annotations.filter(a => a.copied).length;
       const pct = total > 0 ? Math.round((copied / total) * 100) : 0;
@@ -2060,14 +2327,22 @@ Return ONLY valid JSON matching this exact structure:
       el.copyProgressFill.style.width = `${pct}%`;
       el.mobNotesCount.textContent = String(total);
 
-      // Filter button styling
+      // Filter button styling & page scope button
       document.querySelectorAll('.nfilter-btn').forEach(btn => {
         const active = btn.dataset.nfilter === state.noteFilter;
         btn.style.background = active ? '#1c1917' : 'transparent';
         btn.style.color = active ? '#fafaf9' : 'var(--muted-foreground, #686259)';
       });
+      if (pageCount > 1) {
+        el.btnTogglePageScope.classList.remove('hidden');
+        el.btnTogglePageScope.textContent = state.noteScope === 'page' ? `只睇 P${curPageNum}` : `全篇 (${pageCount}頁)`;
+        el.btnTogglePageScope.style.background = state.noteScope === 'all' ? '#1c1917' : 'var(--card, #fff)';
+        el.btnTogglePageScope.style.color = state.noteScope === 'all' ? '#fafaf9' : 'var(--foreground, #1c1917)';
+      } else {
+        el.btnTogglePageScope.classList.add('hidden');
+      }
 
-      // Overall comment card (Teacher final end-of-essay comment)
+      // Overall comment card (ONE holistic teacher final end-of-essay comment for ALL pages)
       const ov = essay.overall || (essay.overallComment ? {
         short: essay.overallComment,
         full: essay.overallComment,
@@ -2090,7 +2365,7 @@ Return ONLY valid JSON matching this exact structure:
         });
 
         el.chkOverallCopied.checked = Boolean(essay.overallCopied);
-        el.lblOverallCopied.textContent = essay.overallCopied ? 'Copied' : 'Copy';
+        el.lblOverallCopied.textContent = essay.overallCopied ? '已抄 ✓' : '已抄';
         el.lblOverallCopied.className = essay.overallCopied ? 'text-green-700' : 'text-muted';
 
         el.overallDisplay.classList.toggle('hidden', state.overallEditing);
@@ -2141,21 +2416,26 @@ Return ONLY valid JSON matching this exact structure:
         const hasKey = Boolean(state.config.apiKey && state.config.apiKey.trim());
         el.notesList.innerHTML = `
           <div class="text-center py-8 px-4 space-y-3 rounded-xl border border-dashed surface-border">
-            <div class="text-sm font-bold">${essay.status === 'error' ? '未能連線批改' : '已上傳！準備好批改'}</div>
+            <div class="text-sm font-bold">${essay.status === 'error' ? '未能連線批改' : `已上傳 ${pageCount} 頁！準備好全篇批改`}</div>
             <p class="text-xs text-muted leading-relaxed">
               ${essay.status === 'error'
                 ? escapeHtml(essay.errorMsg || '批改失敗，請檢查 API Key 或網絡。')
                 : (hasKey
-                    ? '撳下面粒紅色掣，AI 就會自動識字、喺原圖 highlight 錯處，並寫好英文 margin notes！'
-                    : '首次使用請先撳「① 設定 API Key」貼上免費 Gemini API Key，再撳下面粒掣就可以自動改文。')}
+                    ? (pageCount > 1
+                        ? `AI 會一次過讀晒全部 ${pageCount} 頁，出 1 份統一全篇總評（唔會逐頁分開比），仲會自動捉跨頁前後矛盾！`
+                        : '撳下面粒紅色掣，AI 就會自動識字、喺原圖 highlight 錯處，並寫好英文 margin notes！（如果篇文仲有第 2 頁，可以先撳上方「+ 加頁到此文」）')
+                    : '首次使用請先撳「① 設定 API Key」貼上 API Key，再撳下面粒掣就可以自動改文。')}
             </p>
             <div class="flex flex-col gap-2 pt-1">
               <button id="btnInlineGradeNow" class="w-full py-2.5 px-4 rounded-lg text-xs font-bold shadow-sm cursor-pointer" style="background:#b91c1c; color:#ffffff;">
-                ⚡ 立即 AI 批改呢一頁 (Grade This Page)
+                ⚡ 立即全篇 AI 批改 (${pageCount} 頁)
+              </button>
+              <button id="btnInlineAddPage" class="w-full py-2 px-4 rounded-lg text-xs font-semibold border surface-border surface-card cursor-pointer">
+                + 加多一頁到此作文 (Add Page ${pageCount + 1})
               </button>
               ${!hasKey ? `
                 <button id="btnInlineOpenSettings" class="w-full py-2 px-4 rounded-lg text-xs font-semibold border surface-border surface-card cursor-pointer">
-                  ① 先設定免費 Gemini API Key
+                  ① 先設定 API Key
                 </button>
               ` : ''}
             </div>
@@ -2163,13 +2443,18 @@ Return ONLY valid JSON matching this exact structure:
         `;
         const inlineGradeBtn = document.getElementById('btnInlineGradeNow');
         if (inlineGradeBtn) inlineGradeBtn.addEventListener('click', () => gradeSingleEssay(essay));
+        const inlineAddPgBtn = document.getElementById('btnInlineAddPage');
+        if (inlineAddPgBtn) inlineAddPgBtn.addEventListener('click', () => el.addPageInput.click());
         const inlineCfgBtn = document.getElementById('btnInlineOpenSettings');
         if (inlineCfgBtn) inlineCfgBtn.addEventListener('click', () => openSettingsModal());
         return;
       }
 
       if (filteredNotes.length === 0) {
-        el.notesList.innerHTML = `<div class="text-center py-8 text-xs text-muted">No annotations in this category.</div>`;
+        const hint = pageCount > 1 && state.noteScope === 'page'
+          ? `Page ${curPageNum} 暫無符合篩選嘅標註。可切換其他分頁或撳右上角「只睇 P${curPageNum}」改睇全篇。`
+          : 'No annotations in this category.';
+        el.notesList.innerHTML = `<div class="text-center py-8 px-3 text-xs text-muted">${hint}</div>`;
         return;
       }
 
@@ -2177,6 +2462,9 @@ Return ONLY valid JSON matching this exact structure:
         const globalNum = essay.annotations.findIndex(a => a.id === n.id) + 1;
         const meta = CAT_META[n.category] || CAT_META.grammar;
         const isSel = n.id === state.selectedNoteId;
+        const pBadge = pageCount > 1
+          ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded" style="background:rgba(28,25,23,0.08);">P${n.page || 1}</span>`
+          : '';
 
         if (state.handCopyMode) {
           // TRUE COPY COMPACT HAND-COPY CARD
@@ -2187,7 +2475,10 @@ Return ONLY valid JSON matching this exact structure:
                 <span class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 ${meta.badgeClass}">${globalNum}</span>
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center justify-between gap-1.5 mb-1">
-                    <span class="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${meta.pillClass}">${escapeHtml(n.subtype || meta.short)}</span>
+                    <div class="flex items-center gap-1 flex-wrap">
+                      ${pBadge}
+                      <span class="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${meta.pillClass}">${escapeHtml(n.subtype || meta.short)}</span>
+                    </div>
                     <div class="flex items-center gap-2">
                       <button data-edit-note="${n.id}" class="no-print text-[11px] text-muted hover:text-main cursor-pointer">Edit</button>
                       <label class="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer select-none" onclick="event.stopPropagation()">
@@ -2209,8 +2500,9 @@ Return ONLY valid JSON matching this exact structure:
           <div data-card-note-id="${n.id}" class="note-card rounded-xl border p-3 transition cursor-pointer ${isSel ? 'shadow-md' : 'hover:opacity-95'}"
                style="border-color: ${isSel ? meta.color : 'var(--card-border, #e6e0d6)'}; opacity: ${n.copied ? '0.56' : '1'}; background: ${isSel ? 'rgba(245,158,11,0.06)' : 'var(--card, #ffffff)'};">
             <div class="flex items-center justify-between gap-2 mb-1.5">
-              <div class="flex items-center gap-1.5">
+              <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${meta.badgeClass}">${globalNum}</span>
+                ${pBadge}
                 <span class="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${meta.pillClass}">${escapeHtml(n.subtype || meta.label)}</span>
               </div>
               <div class="flex items-center gap-2">
@@ -2268,6 +2560,11 @@ Return ONLY valid JSON matching this exact structure:
     }
 
     function selectNote(noteId, scrollCard = true, scrollBox = false) {
+      const essay = getActiveEssay();
+      const note = essay?.annotations?.find(a => a.id === noteId);
+      if (note && note.page && note.page - 1 !== state.activePageIdx) {
+        state.activePageIdx = Math.max(0, Math.min((essay.pages?.length || 1) - 1, note.page - 1));
+      }
       state.selectedNoteId = noteId;
       renderActiveEssay();
       if (scrollCard) {
@@ -2327,9 +2624,10 @@ Return ONLY valid JSON matching this exact structure:
       state.editingNote = {
         essayId,
         noteId: existing ? existing.id : null,
+        page: existing ? (existing.page || 1) : (state.activePageIdx + 1),
         box_2d: existing ? existing.box_2d : (box2d || [200, 150, 260, 500])
       };
-      el.editModalTitle.textContent = existing ? 'Edit Margin Note' : 'Add Custom Highlight & Note';
+      el.editModalTitle.textContent = existing ? 'Edit Margin Note' : `Add Highlight & Note (Page ${state.editingNote.page})`;
       el.editCat.value = existing ? existing.category : 'logic';
       el.editQuote.value = existing ? existing.quote : '';
       el.editHandcopy.value = existing ? existing.handcopy_note : '';
@@ -2429,6 +2727,28 @@ Return ONLY valid JSON matching this exact structure:
       handleFilesUpload(e.target.files);
       e.target.value = '';
     });
+    el.addPageInput.addEventListener('change', (e) => {
+      appendPagesToActiveEssay(e.target.files);
+      e.target.value = '';
+    });
+
+    // Multi-page strip bar listeners
+    el.pageTabsList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-page-idx]');
+      if (!btn) return;
+      state.activePageIdx = parseInt(btn.dataset.pageIdx, 10) || 0;
+      const essay = getActiveEssay();
+      const firstOnPage = essay?.annotations?.find(a => (a.page || 1) === state.activePageIdx + 1);
+      state.selectedNoteId = firstOnPage?.id || null;
+      renderActiveEssay();
+    });
+    el.btnAddPageToEssay.addEventListener('click', () => el.addPageInput.click());
+    el.btnSplitFromPage.addEventListener('click', splitEssayFromCurrentPage);
+    el.btnRemoveCurrentPage.addEventListener('click', removeCurrentPageFromEssay);
+    el.btnTogglePageScope.addEventListener('click', () => {
+      state.noteScope = state.noteScope === 'page' ? 'all' : 'page';
+      renderActiveEssay();
+    });
 
     // Global drag-and-drop anywhere on window
     ['dragenter', 'dragover'].forEach(evt => {
@@ -2496,6 +2816,12 @@ Return ONLY valid JSON matching this exact structure:
     });
 
     function handleQueueClick(e) {
+      const mergeBtn = e.target.closest('[data-merge-prev]');
+      if (mergeBtn) {
+        e.stopPropagation();
+        mergeEssayIntoPrev(mergeBtn.dataset.mergePrev);
+        return;
+      }
       const removeBtn = e.target.closest('[data-remove-essay]');
       if (removeBtn) {
         e.stopPropagation();
@@ -2503,7 +2829,9 @@ Return ONLY valid JSON matching this exact structure:
         state.essays = state.essays.filter(x => x.id !== id);
         if (state.activeId === id) {
           state.activeId = state.essays[0]?.id || null;
+          state.activePageIdx = 0;
           state.selectedNoteId = null;
+          state.overallEditing = false;
         }
         renderAll();
         return;
@@ -2511,6 +2839,8 @@ Return ONLY valid JSON matching this exact structure:
       const item = e.target.closest('.queue-item');
       if (item) {
         state.activeId = item.dataset.essayId;
+        state.activePageIdx = 0;
+        state.overallEditing = false;
         const essay = getActiveEssay();
         state.selectedNoteId = essay?.annotations[0]?.id || null;
         renderAll();
@@ -2525,15 +2855,17 @@ Return ONLY valid JSON matching this exact structure:
       const demos = createDemoEssays();
       state.essays.unshift(...demos);
       state.activeId = demos[0].id;
+      state.activePageIdx = 0;
       state.selectedNoteId = demos[0].annotations[0]?.id || null;
       renderAll();
-      showToast('Loaded 2 realistic handwritten HKDSE demo essays!');
+      showToast('Loaded demo essays (including 2-page multi-page HKDSE essay)!');
     }
 
     el.btnClearAll.addEventListener('click', () => {
       if (!state.essays.length) return;
       state.essays = [];
       state.activeId = null;
+      state.activePageIdx = 0;
       state.selectedNoteId = null;
       renderAll();
       showToast('Queue cleared.');
@@ -2551,9 +2883,9 @@ Return ONLY valid JSON matching this exact structure:
     el.btnRotate.addEventListener('click', async () => {
       const essay = getActiveEssay();
       if (!essay) return;
-      await rotateImage90(essay);
+      await rotateImage90(essay, state.activePageIdx);
       renderAll();
-      showToast('Rotated 90° clockwise.');
+      showToast(`Rotated Page ${state.activePageIdx + 1} 90° clockwise.`);
     });
 
     el.btnZoomIn.addEventListener('click', () => {
@@ -2726,18 +3058,19 @@ Return ONLY valid JSON matching this exact structure:
     el.btnCopyAllText.addEventListener('click', async () => {
       const essay = getActiveEssay();
       if (!essay) return;
+      const isMulti = (essay.pages?.length || 1) > 1;
       const lines = [
         `=== ${essay.name} ===`,
         '',
         ...essay.annotations.map((n, i) =>
-          `${i + 1}. [${n.subtype || n.category.toUpperCase()}] ${n.handcopy_note}` +
+          `${i + 1}. ${isMulti ? `[P${n.page || 1}] ` : ''}[${n.subtype || n.category.toUpperCase()}] ${n.handcopy_note}` +
           (n.quote ? `\n   Ref: "${n.quote}"` : '') +
           (!state.handCopyMode && n.detail && n.detail !== n.handcopy_note ? `\n   Note: ${n.detail}` : '')
         )
       ];
       const overallTxt = getActiveOverallText(essay);
       if (overallTxt) {
-        lines.push('', '=== Overall Comment ===', overallTxt);
+        lines.push('', '=== Overall Comment (Whole Essay) ===', overallTxt);
       }
       try {
         await navigator.clipboard.writeText(lines.join('\n'));
@@ -2752,7 +3085,7 @@ Return ONLY valid JSON matching this exact structure:
     el.btnCancelEdit.addEventListener('click', closeEditNoteModal);
     el.btnSaveNote.addEventListener('click', () => {
       if (!state.editingNote) return;
-      const { essayId, noteId, box_2d } = state.editingNote;
+      const { essayId, noteId, page, box_2d } = state.editingNote;
       const essay = state.essays.find(e => e.id === essayId);
       if (!essay) return;
       const handcopy = el.editHandcopy.value.trim();
@@ -2773,6 +3106,7 @@ Return ONLY valid JSON matching this exact structure:
       } else {
         const newNote = {
           id: uid('note'),
+          page: page || (state.activePageIdx + 1),
           category: cat,
           subtype: CAT_META[cat].short,
           quote: el.editQuote.value.trim(),
@@ -2783,7 +3117,7 @@ Return ONLY valid JSON matching this exact structure:
           box_2d
         };
         essay.annotations.push(newNote);
-        essay.annotations.sort((a, b) => a.box_2d[0] - b.box_2d[0] || a.box_2d[1] - b.box_2d[1]);
+        essay.annotations.sort((a, b) => ((a.page || 1) - (b.page || 1)) || (a.box_2d[0] - b.box_2d[0]) || (a.box_2d[1] - b.box_2d[1]));
         essay.status = 'done';
         state.selectedNoteId = newNote.id;
       }
@@ -2847,6 +3181,7 @@ Return ONLY valid JSON matching this exact structure:
         const idx = state.essays.findIndex(x => x.id === state.activeId);
         if (idx >= 0 && idx < state.essays.length - 1) {
           state.activeId = state.essays[idx + 1].id;
+          state.activePageIdx = 0;
           state.selectedNoteId = state.essays[idx + 1].annotations[0]?.id || null;
           renderAll();
         }
@@ -2854,6 +3189,7 @@ Return ONLY valid JSON matching this exact structure:
         const idx = state.essays.findIndex(x => x.id === state.activeId);
         if (idx > 0) {
           state.activeId = state.essays[idx - 1].id;
+          state.activePageIdx = 0;
           state.selectedNoteId = state.essays[idx - 1].annotations[0]?.id || null;
           renderAll();
         }
