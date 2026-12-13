@@ -392,19 +392,46 @@
         </div>
       </div>
 
-      <!-- Overall End Comment Card -->
-      <div id="overallCard" class="hidden px-3 py-2.5 border-b surface-border shrink-0" style="background: rgba(185, 28, 28, 0.04);">
-        <div class="flex items-center justify-between gap-2 mb-1">
-          <span class="text-[11px] font-bold uppercase tracking-wider" style="color: #b91c1c;">End-of-Essay Comment (抄落文尾)</span>
+      <!-- Overall End Comment Card (Teacher Final Comment) -->
+      <div id="overallCard" class="hidden px-3 py-2.5 border-b surface-border shrink-0" style="background: rgba(185, 28, 28, 0.045);">
+        <div class="flex items-center justify-between gap-1.5 mb-1.5">
+          <button id="btnToggleOverallCollapse" type="button" class="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide cursor-pointer" style="color: #b91c1c;">
+            <span id="overallChevron">▾</span>
+            <span>Overall 總評 (抄落文尾)</span>
+          </button>
           <div class="flex items-center gap-2">
-            <button id="btnCopyOverall" class="no-print text-[11px] font-medium text-muted hover:text-main cursor-pointer">Copy</button>
-            <label class="inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer select-none">
-              <input id="chkOverallCopied" type="checkbox" class="accent-green-600 cursor-pointer" />
-              <span>Copied</span>
+            <button id="btnEditOverall" class="no-print text-[11px] font-medium text-muted hover:text-main cursor-pointer">Edit</button>
+            <button id="btnCopyOverall" class="no-print text-[11px] font-semibold text-muted hover:text-main cursor-pointer">Copy</button>
+            <label class="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer select-none">
+              <input id="chkOverallCopied" type="checkbox" class="w-3.5 h-3.5 accent-green-600 cursor-pointer" />
+              <span id="lblOverallCopied" class="text-muted">Copy</span>
             </label>
           </div>
         </div>
-        <p id="overallCommentText" class="text-xs leading-relaxed font-medium"></p>
+
+        <div id="overallBody" class="space-y-2">
+          <!-- Mode switcher: Short / Full / C-L-O -->
+          <div class="no-print flex items-center gap-1">
+            <button data-omode="short" class="omode-btn px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer">Short 手抄版</button>
+            <button data-omode="full" class="omode-btn px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer">Full 完整版</button>
+            <button data-omode="clo" class="omode-btn px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer">C·L·O 分項</button>
+          </div>
+
+          <!-- Display area -->
+          <div id="overallDisplay" class="space-y-1.5">
+            <p id="overallCommentText" class="text-xs leading-relaxed font-semibold"></p>
+            <div id="overallExtraBox" class="hidden text-[11px] leading-snug space-y-1 pt-1 border-t surface-border"></div>
+          </div>
+
+          <!-- Inline edit area -->
+          <div id="overallEditWrap" class="hidden space-y-1.5">
+            <textarea id="overallEditInput" rows="3" class="w-full px-2 py-1.5 rounded-lg border surface-border surface-card text-xs leading-relaxed outline-none resize-y"></textarea>
+            <div class="flex justify-end gap-1.5 text-[11px]">
+              <button id="btnCancelOverallEdit" class="px-2 py-1 rounded border surface-border surface-card cursor-pointer">Cancel</button>
+              <button id="btnSaveOverallEdit" class="px-2.5 py-1 rounded font-semibold cursor-pointer" style="background:#b91c1c; color:#fff;">Save</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Scrollable Annotation Cards -->
@@ -665,7 +692,10 @@
       stopBatchFlag: false,
       drawMode: false,
       mobileTab: 'image',  // 'image' | 'notes'
-      editingNote: null    // { essayId, noteId | null, box_2d }
+      editingNote: null,   // { essayId, noteId | null, box_2d }
+      overallMode: 'short', // 'short' | 'full' | 'clo'
+      overallCollapsed: false,
+      overallEditing: false
     };
 
     // DOM refs
@@ -719,9 +749,20 @@
       copyProgressLabel: $('copyProgressLabel'),
       btnToggleAllCopied: $('btnToggleAllCopied'),
       overallCard: $('overallCard'),
+      btnToggleOverallCollapse: $('btnToggleOverallCollapse'),
+      overallChevron: $('overallChevron'),
+      overallBody: $('overallBody'),
+      overallDisplay: $('overallDisplay'),
       overallCommentText: $('overallCommentText'),
+      overallExtraBox: $('overallExtraBox'),
+      btnEditOverall: $('btnEditOverall'),
       btnCopyOverall: $('btnCopyOverall'),
       chkOverallCopied: $('chkOverallCopied'),
+      lblOverallCopied: $('lblOverallCopied'),
+      overallEditWrap: $('overallEditWrap'),
+      overallEditInput: $('overallEditInput'),
+      btnCancelOverallEdit: $('btnCancelOverallEdit'),
+      btnSaveOverallEdit: $('btnSaveOverallEdit'),
       notesList: $('notesList'),
       btnCopyAllText: $('btnCopyAllText'),
       btnEmptyUpload: $('btnEmptyUpload'),
@@ -1144,6 +1185,18 @@
           status: 'done',
           isDemo: true,
           overallComment: 'Good attempt with clear awareness of both sides of the issue. However, Para 3 directly contradicts your thesis in Para 1–2 — remember to rebut counterarguments instead of agreeing with them! Also proofread SVA and spelling carefully.',
+          overall: {
+            short: 'Good effort with clear ideas, but Para 3 contradicts your stance in Para 1–2! Rebut counterarguments clearly and proofread SVA and spelling.',
+            full: 'Good attempt with clear awareness of both sides of the smartphone debate. However, Para 3 directly contradicts your thesis in Para 1–2 — remember to rebut counterarguments instead of agreeing with them! Next time, support your points with concrete classroom examples and proofread SVA and spelling carefully.',
+            strength: 'Clear opening stance and relevant school context.',
+            improve: 'Para 3 contradicts Para 1–2; informal phrasing ("super long time") lacks concrete evidence.',
+            next_step: 'Use a concession + rebuttal structure in Para 3 and check SVA & spelling before handing in.',
+            clo: {
+              content: '4/7 — Relevant ideas, but the contradiction in Para 3 weakens your overall stance.',
+              language: '4/7 — Clear meaning overall; watch SVA ("people disagrees"), word form ("effects"), and spelling.',
+              organization: '4/7 — Clear 4-paragraph layout, but Para 3 needs a concession marker and conclusion should restate your thesis.'
+            }
+          },
           overallCopied: false,
           annotations: d1.annotations
         },
@@ -1156,6 +1209,18 @@
           status: 'done',
           isDemo: true,
           overallComment: 'Clear letter format and relevant Hong Kong context. Watch out for overgeneralisations ("never feel any stress") and resolve the contradiction between cancelling exams and needing exam scores for university admission.',
+          overall: {
+            short: 'Good letter format and relevant HK context! Avoid extreme claims ("never feel any stress") and resolve the contradiction about exams in Para 2–3.',
+            full: 'Clear letter-to-the-editor format and strong awareness of Hong Kong student stress. Watch out for overgeneralisations ("never feel any stress again") and resolve the contradiction between cancelling all public exams (Para 2) yet needing exam scores for university admission (Para 3). Avoid introducing brand-new ideas in the conclusion.',
+            strength: 'Appropriate formal letter format and relatable local context.',
+            improve: 'Logical contradiction between Para 2 & 3; sudden new idea ("sports days") in closing paragraph.',
+            next_step: 'Propose a realistic alternative to exams and keep the closing paragraph focused on summarising.',
+            clo: {
+              content: '4/7 — Engaging local topic, though claims are overstated and Para 2–3 contradict each other.',
+              language: '5/7 — Generally fluent; watch singular after "every" and past tense ("studied").',
+              organization: '4/7 — Good letter conventions, but avoid adding an undeveloped point in the conclusion.'
+            }
+          },
           overallCopied: false,
           annotations: d2.annotations
         }
@@ -1359,7 +1424,16 @@ CRITICAL COORDINATE RULES:
 
 Return ONLY valid JSON matching this exact structure:
 {
-  "overall_comment": "2-3 natural English sentences to write at the end of the essay (1 genuine strength + 1-2 specific priorities for improvement).",
+  "overall_short": "1-2 ultra-concise, natural English sentences (max 30 words) for a teacher to handwrite quickly at the end of the essay (praise + top priority to fix).",
+  "overall_comment": "3-4 natural English sentences for a complete end-of-essay teacher comment (genuine strength + main logical/grammar issue + actionable advice for next time).",
+  "overall_breakdown": {
+    "strength": "1 concise sentence stating what the student did well",
+    "improve": "1 concise sentence pinpointing the main weakness or contradiction to address",
+    "next_step": "1 concrete, actionable target for the student's next essay",
+    "content_note": "Score/7 (HKDSE-style reference) + 1 short English comment on Content (ideas, relevance, logic)",
+    "language_note": "Score/7 (HKDSE-style reference) + 1 short English comment on Language (grammar, vocab, tone)",
+    "organization_note": "Score/7 (HKDSE-style reference) + 1 short English comment on Organization (structure, transitions, cohesion)"
+  },
   "annotations": [
     {
       "category": "grammar" | "logic" | "structure",
@@ -1407,8 +1481,25 @@ Return ONLY valid JSON matching this exact structure:
         })
         .sort((a, b) => a.box_2d[0] - b.box_2d[0] || a.box_2d[1] - b.box_2d[1]);
 
+      const fullComment = parsed.overall_comment || parsed.overall_short || '';
+      const shortComment = parsed.overall_short || fullComment;
+      const bd = parsed.overall_breakdown || {};
+      const overall = {
+        short: shortComment,
+        full: fullComment,
+        strength: bd.strength || '',
+        improve: bd.improve || '',
+        next_step: bd.next_step || '',
+        clo: {
+          content: bd.content_note || '',
+          language: bd.language_note || '',
+          organization: bd.organization_note || ''
+        }
+      };
+
       return {
-        overallComment: parsed.overall_comment || '',
+        overallComment: fullComment,
+        overall,
         annotations: cleanAnnotations
       };
     }
@@ -1522,6 +1613,7 @@ Return ONLY valid JSON matching this exact structure:
         const result = await gradeEssayWithAI(essay);
         essay.annotations = result.annotations;
         essay.overallComment = result.overallComment;
+        essay.overall = result.overall;
         essay.overallCopied = false;
         essay.status = 'done';
         essay.isDemo = false;
@@ -1685,16 +1777,21 @@ Return ONLY valid JSON matching this exact structure:
       curY = drawWrappedText('English Margin Notes (True Copy Reference)', contentX, curY + 2, contentW, 18, '500 13px -apple-system, sans-serif', '#78716c');
       curY += 12;
 
-      if (essay.overallComment) {
+      const overallExportText = getActiveOverallText(essay);
+      if (overallExportText) {
+        const linesArr = overallExportText.split('\n');
+        let estLines = 0;
+        linesArr.forEach(l => { estLines += Math.max(1, Math.ceil((l.length * 7.4) / (contentW - 20))); });
+        const boxH = Math.max(58, estLines * 19 + 34);
         ctx.fillStyle = '#fef2f2';
         ctx.strokeStyle = '#fecaca';
         ctx.lineWidth = 1;
-        // Measure comment height roughly
-        const estLines = Math.ceil((essay.overallComment.length * 7.2) / contentW) + 1;
-        const boxH = Math.max(54, estLines * 19 + 28);
         ctx.beginPath(); ctx.roundRect(contentX, curY, contentW, boxH, 8); ctx.fill(); ctx.stroke();
-        drawWrappedText('OVERALL COMMENT:', contentX + 10, curY + 8, contentW - 20, 16, '700 11px -apple-system, sans-serif', '#b91c1c');
-        const endY = drawWrappedText(essay.overallComment, contentX + 10, curY + 24, contentW - 20, 18, '500 13px -apple-system, sans-serif', '#1c1917');
+        drawWrappedText('OVERALL COMMENT (END OF ESSAY):', contentX + 10, curY + 8, contentW - 20, 16, '700 11px -apple-system, sans-serif', '#b91c1c');
+        let endY = curY + 26;
+        linesArr.forEach(l => {
+          endY = drawWrappedText(l, contentX + 10, endY, contentW - 20, 18, '500 13px -apple-system, sans-serif', '#1c1917') + 2;
+        });
         curY = Math.max(curY + boxH, endY + 8) + 14;
       }
 
@@ -1970,12 +2067,70 @@ Return ONLY valid JSON matching this exact structure:
         btn.style.color = active ? '#fafaf9' : 'var(--muted-foreground, #686259)';
       });
 
-      // Overall comment card
-      if (essay.overallComment) {
+      // Overall comment card (Teacher final end-of-essay comment)
+      const ov = essay.overall || (essay.overallComment ? {
+        short: essay.overallComment,
+        full: essay.overallComment,
+        strength: '',
+        improve: '',
+        next_step: '',
+        clo: { content: '', language: '', organization: '' }
+      } : null);
+
+      if (ov && (ov.short || ov.full)) {
         el.overallCard.classList.remove('hidden');
-        el.overallCommentText.textContent = essay.overallComment;
+        el.overallChevron.textContent = state.overallCollapsed ? '▸' : '▾';
+        el.overallBody.classList.toggle('hidden', state.overallCollapsed);
+
+        document.querySelectorAll('.omode-btn').forEach(btn => {
+          const active = btn.dataset.omode === state.overallMode;
+          btn.style.background = active ? '#b91c1c' : 'transparent';
+          btn.style.color = active ? '#ffffff' : 'var(--muted-foreground, #686259)';
+          btn.style.border = active ? '1px solid #b91c1c' : '1px solid var(--border, #dfd9ce)';
+        });
+
         el.chkOverallCopied.checked = Boolean(essay.overallCopied);
-        el.overallCommentText.style.opacity = essay.overallCopied ? '0.5' : '1';
+        el.lblOverallCopied.textContent = essay.overallCopied ? 'Copied' : 'Copy';
+        el.lblOverallCopied.className = essay.overallCopied ? 'text-green-700' : 'text-muted';
+
+        el.overallDisplay.classList.toggle('hidden', state.overallEditing);
+        el.overallEditWrap.classList.toggle('hidden', !state.overallEditing);
+        el.btnEditOverall.textContent = state.overallEditing ? 'Editing…' : 'Edit';
+
+        if (!state.overallEditing) {
+          el.overallDisplay.style.opacity = essay.overallCopied ? '0.52' : '1';
+          el.overallCommentText.style.textDecoration = essay.overallCopied ? 'line-through' : 'none';
+
+          if (state.overallMode === 'short') {
+            el.overallCommentText.textContent = ov.short || ov.full;
+            el.overallExtraBox.classList.add('hidden');
+            el.overallExtraBox.innerHTML = '';
+          } else if (state.overallMode === 'full') {
+            el.overallCommentText.textContent = ov.full || ov.short;
+            const bullets = [];
+            if (ov.strength) bullets.push(`<div><strong style="color:#15803d;">Strength:</strong> ${escapeHtml(ov.strength)}</div>`);
+            if (ov.improve) bullets.push(`<div><strong style="color:#b91c1c;">To Improve:</strong> ${escapeHtml(ov.improve)}</div>`);
+            if (ov.next_step) bullets.push(`<div><strong style="color:#2563eb;">Next Step:</strong> ${escapeHtml(ov.next_step)}</div>`);
+            if (bullets.length) {
+              el.overallExtraBox.innerHTML = bullets.join('');
+              el.overallExtraBox.classList.remove('hidden');
+            } else {
+              el.overallExtraBox.classList.add('hidden');
+            }
+          } else {
+            // C·L·O Breakdown mode
+            el.overallCommentText.textContent = ov.short || ov.full;
+            const clo = ov.clo || {};
+            const cloRows = [];
+            if (clo.content) cloRows.push(`<div><strong style="color:#2563eb;">Content (C):</strong> ${escapeHtml(clo.content)}</div>`);
+            if (clo.language) cloRows.push(`<div><strong style="color:#dc2626;">Language (L):</strong> ${escapeHtml(clo.language)}</div>`);
+            if (clo.organization) cloRows.push(`<div><strong style="color:#0d9488;">Organization (O):</strong> ${escapeHtml(clo.organization)}</div>`);
+            el.overallExtraBox.innerHTML = cloRows.length
+              ? cloRows.join('')
+              : `<div class="text-muted italic">Re-grade this essay to generate a C·L·O breakdown.</div>`;
+            el.overallExtraBox.classList.remove('hidden');
+          }
+        }
       } else {
         el.overallCard.classList.add('hidden');
       }
@@ -2458,19 +2613,85 @@ Return ONLY valid JSON matching this exact structure:
       });
     });
 
+    function getActiveOverallText(essay) {
+      if (!essay) return '';
+      const ov = essay.overall;
+      if (!ov) return essay.overallComment || '';
+      if (state.overallMode === 'short') return ov.short || ov.full || '';
+      if (state.overallMode === 'full') return ov.full || ov.short || '';
+      const parts = [ov.short || ov.full || ''];
+      if (ov.clo?.content) parts.push(`Content: ${ov.clo.content}`);
+      if (ov.clo?.language) parts.push(`Language: ${ov.clo.language}`);
+      if (ov.clo?.organization) parts.push(`Organization: ${ov.clo.organization}`);
+      return parts.filter(Boolean).join('\n');
+    }
+
+    document.querySelectorAll('.omode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.overallMode = btn.dataset.omode;
+        state.overallEditing = false;
+        state.overallCollapsed = false;
+        renderActiveEssay();
+      });
+    });
+
+    el.btnToggleOverallCollapse.addEventListener('click', () => {
+      state.overallCollapsed = !state.overallCollapsed;
+      renderActiveEssay();
+    });
+
+    el.btnEditOverall.addEventListener('click', () => {
+      const essay = getActiveEssay();
+      if (!essay) return;
+      state.overallCollapsed = false;
+      state.overallEditing = !state.overallEditing;
+      if (state.overallEditing) {
+        const ov = essay.overall || { short: essay.overallComment || '', full: essay.overallComment || '' };
+        el.overallEditInput.value = state.overallMode === 'full' ? (ov.full || ov.short) : (ov.short || ov.full);
+        renderActiveEssay();
+        setTimeout(() => el.overallEditInput.focus(), 30);
+      } else {
+        renderActiveEssay();
+      }
+    });
+
+    el.btnCancelOverallEdit.addEventListener('click', () => {
+      state.overallEditing = false;
+      renderActiveEssay();
+    });
+
+    el.btnSaveOverallEdit.addEventListener('click', () => {
+      const essay = getActiveEssay();
+      if (!essay) return;
+      const val = el.overallEditInput.value.trim();
+      if (!essay.overall) {
+        essay.overall = { short: val, full: val, strength: '', improve: '', next_step: '', clo: {} };
+      }
+      if (state.overallMode === 'full') {
+        essay.overall.full = val;
+      } else {
+        essay.overall.short = val;
+      }
+      essay.overallComment = essay.overall.full || essay.overall.short;
+      state.overallEditing = false;
+      renderActiveEssay();
+      showToast('Overall comment updated.');
+    });
+
     el.chkOverallCopied.addEventListener('change', (e) => {
       const essay = getActiveEssay();
       if (essay) {
         essay.overallCopied = e.target.checked;
-        el.overallCommentText.style.opacity = essay.overallCopied ? '0.5' : '1';
+        renderActiveEssay();
       }
     });
 
     el.btnCopyOverall.addEventListener('click', async () => {
       const essay = getActiveEssay();
-      if (!essay?.overallComment) return;
+      const txt = getActiveOverallText(essay);
+      if (!txt) return;
       try {
-        await navigator.clipboard.writeText(essay.overallComment);
+        await navigator.clipboard.writeText(txt);
         showToast('Overall comment copied!');
       } catch { showToast('Copied!'); }
     });
@@ -2514,12 +2735,13 @@ Return ONLY valid JSON matching this exact structure:
           (!state.handCopyMode && n.detail && n.detail !== n.handcopy_note ? `\n   Note: ${n.detail}` : '')
         )
       ];
-      if (essay.overallComment) {
-        lines.push('', `Overall Comment: ${essay.overallComment}`);
+      const overallTxt = getActiveOverallText(essay);
+      if (overallTxt) {
+        lines.push('', '=== Overall Comment ===', overallTxt);
       }
       try {
         await navigator.clipboard.writeText(lines.join('\n'));
-        showToast('Copied all English margin notes to clipboard!');
+        showToast('Copied all English margin notes & overall comment!');
       } catch {
         showToast('Clipboard blocked in this preview; select text directly.');
       }
