@@ -1,0 +1,2612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RedPen — Batch Handwritten Essay Marker</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23b91c1c'/%3E%3Cpath d='M21 7l4 4L13 23l-5 1 1-5z' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <meta name="description" content="Batch scan and grade handwritten English essays with on-image highlights, English guiding questions, contradiction callouts, and True Copy hand-copy mode." />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--background, #f6f4ef);
+      color: var(--foreground, #1c1917);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "PingFang HK", "Noto Sans TC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Editorial surface helpers respecting host CSS tokens with standalone fallbacks */
+    .surface-bg { background-color: var(--background, #f6f4ef); }
+    .surface-card { background-color: var(--card, #ffffff); }
+    .surface-sidebar { background-color: var(--sidebar, #efece6); }
+    .surface-border { border-color: var(--border, #dfd9ce); }
+    .surface-card-border { border-color: var(--card-border, #e6e0d6); }
+    .text-main { color: var(--foreground, #1c1917); }
+    .text-muted { color: var(--muted-foreground, #686259); }
+
+    /* Category inks — distinct, legible in both light & dark themes */
+    .cat-grammar-bg { background: rgba(220, 38, 38, 0.14); border-color: rgba(220, 38, 38, 0.72); }
+    .cat-grammar-badge { background: #dc2626; color: #ffffff; }
+    .cat-grammar-pill { background: rgba(220, 38, 38, 0.12); color: #dc2626; border: 1px solid rgba(220, 38, 38, 0.3); }
+
+    .cat-logic-bg { background: rgba(37, 99, 235, 0.14); border-color: rgba(37, 99, 235, 0.78); }
+    .cat-logic-badge { background: #2563eb; color: #ffffff; }
+    .cat-logic-pill { background: rgba(37, 99, 235, 0.12); color: #2563eb; border: 1px solid rgba(37, 99, 235, 0.3); }
+
+    .cat-structure-bg { background: rgba(13, 148, 136, 0.15); border-color: rgba(13, 148, 136, 0.78); }
+    .cat-structure-badge { background: #0d9488; color: #ffffff; }
+    .cat-structure-pill { background: rgba(13, 148, 136, 0.12); color: #0d9488; border: 1px solid rgba(13, 148, 136, 0.3); }
+
+    /* Highlight box on essay image */
+    .hl-box {
+      position: absolute;
+      border-width: 2px;
+      border-style: solid;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+    }
+    .hl-box:hover {
+      z-index: 28;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+    }
+    .hl-box.selected {
+      z-index: 32;
+      border-width: 2.5px;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.45), 0 4px 14px rgba(0, 0, 0, 0.22);
+    }
+    .hl-box.copied {
+      opacity: 0.42;
+      border-style: dashed;
+    }
+
+    .hl-pin {
+      position: absolute;
+      top: -13px;
+      left: -6px;
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      font-size: 10px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+      border: 1.5px solid #ffffff;
+      user-select: none;
+      pointer-events: none;
+    }
+
+    /* Floating on-image callout tag — non-blocking so underlying highlights remain 100% clickable */
+    .hl-callout {
+      position: absolute;
+      left: 16px;
+      bottom: calc(100% + 5px);
+      width: max-content;
+      max-width: 240px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      line-height: 1.3;
+      font-weight: 600;
+      white-space: normal;
+      background: rgba(255, 253, 248, 0.97);
+      color: #1c1917;
+      border: 1px solid rgba(28, 25, 23, 0.24);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+      pointer-events: none;
+      z-index: 20;
+    }
+    .hl-callout.compact {
+      max-width: 165px;
+      padding: 2px 6px;
+      font-size: 10px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      opacity: 0.92;
+    }
+    .hl-callout.active-only {
+      display: none;
+    }
+    .hl-box.selected .hl-callout.active-only,
+    .hl-box:hover .hl-callout.active-only {
+      display: block;
+      z-index: 40;
+    }
+    .hl-callout.below {
+      bottom: auto;
+      top: calc(100% + 5px);
+    }
+    .hl-callout.align-right {
+      left: auto;
+      right: 0;
+    }
+    .hl-box.selected .hl-callout {
+      background: #fffbeb;
+      border-color: #d97706;
+      max-width: 250px;
+      white-space: normal;
+      z-index: 42;
+    }
+
+    /* Subtle custom scrollbars */
+    .thin-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+    .thin-scroll::-webkit-scrollbar-thumb { background: rgba(120, 113, 108, 0.28); border-radius: 9999px; }
+    .thin-scroll::-webkit-scrollbar-thumb:hover { background: rgba(120, 113, 108, 0.45); }
+
+    /* Drawing selection box */
+    .draw-rect {
+      position: absolute;
+      border: 2px dashed #b91c1c;
+      background: rgba(185, 28, 28, 0.12);
+      pointer-events: none;
+      z-index: 40;
+    }
+
+    /* Drag overlay */
+    .drop-active {
+      outline: 2.5px dashed #b91c1c;
+      outline-offset: -6px;
+      background: rgba(185, 28, 28, 0.05);
+    }
+
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.55); }
+      70% { box-shadow: 0 0 0 8px rgba(217, 119, 6, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0); }
+    }
+    .pulse-once { animation: pulseRing 0.7s ease-out 1; }
+
+    /* Print sheet styles */
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; color: #111111 !important; }
+      #workspaceGrid { display: block !important; height: auto !important; overflow: visible !important; }
+    }
+  </style>
+</head>
+<body class="surface-bg text-main h-screen flex flex-col overflow-hidden">
+
+  <!-- Hidden file input -->
+  <input id="fileInput" type="file" accept="image/*,.pdf" multiple class="hidden" />
+
+  <!-- TOP HEADER -->
+  <header class="no-print surface-card border-b surface-border px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-30">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background: #b91c1c; color: #fff;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
+          <path d="m15 5 4 4"/>
+        </svg>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm sm:text-base font-bold tracking-tight truncate">RedPen Studio</h1>
+          <span id="modeBadge" class="text-[11px] font-medium px-2 py-0.5 rounded-full border surface-border text-muted hidden sm:inline-block">Demo Ready</span>
+        </div>
+        <p class="text-xs text-muted truncate hidden md:block">Batch Handwritten Essay Marker · 掃描英文作文批量標註與手抄評語</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+      <!-- ① API & Rubric Settings -->
+      <button id="btnSettings" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border surface-border surface-card hover:opacity-90 transition cursor-pointer">
+        <span id="apiDot" class="w-2 h-2 rounded-full" style="background: #d97706;"></span>
+        <span>① 設定 API Key</span>
+      </button>
+
+      <!-- ② Upload Scans -->
+      <button id="btnUpload" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border surface-border surface-card hover:opacity-90 transition cursor-pointer">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+        <span>② 上傳作文相</span>
+      </button>
+
+      <!-- ③ Batch Grade -->
+      <button id="btnGradeAll" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-sm transition cursor-pointer" style="background: #b91c1c; color: #ffffff;">
+        <svg id="gradeIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span id="btnGradeAllText">③ 開始 AI 改文</span>
+      </button>
+
+      <!-- True Copy Hand-Copy Mode Toggle -->
+      <button id="btnHandCopyMode" title="Toggle ultra-short English margin notes for rapid copying onto student true copies" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span>True Copy 手抄模式</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- BATCH PROGRESS BAR (visible while grading) -->
+  <div id="batchProgressBar" class="no-print hidden surface-sidebar border-b surface-border px-4 py-2 flex items-center justify-between gap-3 text-xs shrink-0">
+    <div class="flex items-center gap-2.5 min-w-0 flex-1">
+      <span class="inline-block w-3.5 h-3.5 rounded-full border-2 border-t-transparent animate-spin shrink-0" style="border-color: #b91c1c; border-top-color: transparent;"></span>
+      <span id="batchProgressText" class="font-medium truncate">Grading essays...</span>
+      <div class="w-32 sm:w-48 h-1.5 rounded-full overflow-hidden shrink-0" style="background: rgba(120,113,108,0.2);">
+        <div id="batchProgressFill" class="h-full transition-all duration-300" style="width: 0%; background: #b91c1c;"></div>
+      </div>
+    </div>
+    <button id="btnStopBatch" class="px-2.5 py-1 rounded border surface-border surface-card font-medium hover:opacity-80 cursor-pointer shrink-0">Stop</button>
+  </div>
+
+  <!-- MOBILE QUEUE STRIP (shown on < lg screens) -->
+  <div id="mobileQueueBar" class="no-print lg:hidden surface-sidebar border-b surface-border px-3 py-2 flex items-center gap-2 overflow-x-auto whitespace-nowrap shrink-0 thin-scroll">
+    <!-- Populated by JS -->
+  </div>
+
+  <!-- MAIN 3-COLUMN WORKSPACE -->
+  <main id="workspaceGrid" class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- LEFT RAIL: BATCH QUEUE (Desktop) -->
+    <aside id="queueRail" class="no-print hidden lg:flex lg:w-60 xl:w-64 shrink-0 flex-col surface-sidebar border-r surface-border min-h-0">
+      <!-- Dropzone -->
+      <div id="dropZone" class="p-3 border-b surface-border">
+        <button id="dropZoneBtn" class="w-full py-3 px-2.5 rounded-lg border-2 border-dashed surface-border surface-card text-center hover:opacity-90 transition cursor-pointer">
+          <div class="text-xs font-semibold">Drop Scans / PDF Here</div>
+          <div class="text-[11px] text-muted mt-0.5">一次過拖入多張相或 Multi-page PDF</div>
+        </button>
+      </div>
+
+      <!-- Queue Filter & Count -->
+      <div class="px-3 py-2 flex items-center justify-between border-b surface-border text-xs">
+        <span id="queueSummary" class="font-semibold text-muted">Essays (0)</span>
+        <div class="flex items-center gap-1">
+          <button data-qfilter="all" class="qfilter-btn px-1.5 py-0.5 rounded text-[11px] font-medium cursor-pointer">All</button>
+          <button data-qfilter="pending" class="qfilter-btn px-1.5 py-0.5 rounded text-[11px] font-medium cursor-pointer">Pending</button>
+          <button data-qfilter="done" class="qfilter-btn px-1.5 py-0.5 rounded text-[11px] font-medium cursor-pointer">Done</button>
+        </div>
+      </div>
+
+      <!-- Queue List -->
+      <div id="queueList" class="flex-1 overflow-y-auto p-2 space-y-1.5 thin-scroll">
+        <!-- Populated by JS -->
+      </div>
+
+      <!-- Queue Footer -->
+      <div class="p-2.5 border-t surface-border flex items-center justify-between gap-1.5 text-[11px]">
+        <button id="btnLoadDemos" class="px-2 py-1 rounded border surface-border surface-card hover:opacity-85 font-medium cursor-pointer">Load Demo</button>
+        <button id="btnClearAll" class="px-2 py-1 rounded text-muted hover:text-main cursor-pointer">Clear All</button>
+      </div>
+    </aside>
+
+    <!-- CENTER STAGE: ANNOTATED ESSAY CANVAS -->
+    <section id="canvasStage" class="flex-1 min-w-0 min-h-0 flex flex-col relative">
+      <!-- Canvas Toolbar -->
+      <div class="no-print surface-card border-b surface-border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+        <!-- Category Overlay Toggles -->
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button id="togGrammar" class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition cat-grammar-pill">
+            <span class="w-2 h-2 rounded-full" style="background:#dc2626;"></span>
+            Grammar
+          </button>
+          <button id="togLogic" class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition cat-logic-pill">
+            <span class="w-2 h-2 rounded-full" style="background:#2563eb;"></span>
+            Logic / Contradiction
+          </button>
+          <button id="togStructure" class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition cat-structure-pill">
+            <span class="w-2 h-2 rounded-full" style="background:#0d9488;"></span>
+            Structure
+          </button>
+          <span class="hidden sm:inline-block h-4 w-px mx-0.5" style="background: var(--border, #dfd9ce);"></span>
+          <select id="selLabelMode" title="Choose how English margin callouts appear on the essay image" class="px-2 py-1 rounded-md border surface-border surface-card text-[11px] font-medium outline-none cursor-pointer">
+            <option value="active">Labels: Selected / Hover</option>
+            <option value="all">Labels: All (Compact)</option>
+            <option value="off">Labels: Off</option>
+          </select>
+        </div>
+
+        <!-- Zoom, Rotate, Draw & Export -->
+        <div class="flex items-center gap-1">
+          <button id="btnAddHighlight" title="Drag on the essay image to add your own highlight & note" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border surface-border surface-card text-[11px] font-medium hover:opacity-85 cursor-pointer">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="4 2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+            <span class="hidden sm:inline">Add Note</span>
+          </button>
+          <button id="btnRotate" title="Rotate scan 90° clockwise" class="p-1.5 rounded-md border surface-border surface-card hover:opacity-85 cursor-pointer" aria-label="Rotate 90 degrees">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+          </button>
+          <div class="inline-flex items-center border surface-border rounded-md overflow-hidden surface-card">
+            <button id="btnZoomOut" class="px-2 py-1 hover:opacity-80 cursor-pointer font-bold">−</button>
+            <button id="btnZoomFit" class="px-2 py-1 text-[11px] font-mono border-x surface-border hover:opacity-80 cursor-pointer">Fit</button>
+            <button id="btnZoomIn" class="px-2 py-1 hover:opacity-80 cursor-pointer font-bold">+</button>
+          </div>
+          <button id="btnExportPng" title="Download annotated essay image with highlights and English margin notes" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border surface-border surface-card text-[11px] font-semibold hover:opacity-85 cursor-pointer">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="hidden sm:inline">Export PNG</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Draw Mode Banner -->
+      <div id="drawModeBanner" class="hidden px-3 py-1.5 text-xs font-medium flex items-center justify-between" style="background: rgba(185, 28, 28, 0.12); color: #b91c1c;">
+        <span>Draw mode active: Click and drag over any phrase on the essay to add a custom highlight &amp; English margin note.</span>
+        <button id="btnCancelDraw" class="underline font-semibold cursor-pointer">Done</button>
+      </div>
+
+      <!-- Scrollable Image Viewport -->
+      <div id="imageViewport" class="flex-1 overflow-auto p-3 sm:p-5 flex justify-center items-start thin-scroll" style="background: rgba(120, 113, 108, 0.08);">
+        <!-- Empty State -->
+        <div id="emptyState" class="hidden my-auto max-w-md text-center p-6 rounded-xl border surface-border surface-card">
+          <div class="w-12 h-12 mx-auto rounded-xl flex items-center justify-center mb-3" style="background: rgba(185,28,28,0.1); color: #b91c1c;">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          </div>
+          <h2 class="text-base font-bold">Upload Student Essays to Start</h2>
+          <p class="text-xs text-muted mt-1.5 leading-relaxed">Drag and drop multiple scanned essay photos (JPG/PNG) or a multi-page PDF. RedPen highlights errors directly on each page and writes concise English margin notes ready to copy onto students' true copies.</p>
+          <div class="mt-4 flex items-center justify-center gap-2">
+            <button id="btnEmptyUpload" class="px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer" style="background:#b91c1c; color:#fff;">Upload Scans</button>
+            <button id="btnEmptyDemo" class="px-3.5 py-2 rounded-lg text-xs font-semibold border surface-border surface-card cursor-pointer">Load 2 Demo Essays</button>
+          </div>
+        </div>
+
+        <!-- Annotated Essay Wrapper -->
+        <div id="essayStageWrap" class="relative inline-block shadow-lg rounded-md overflow-visible select-none" style="transform-origin: top center; background: #fffdf7;">
+          <img id="essayImg" alt="Scanned student essay" class="block max-w-full h-auto rounded-md" draggable="false" />
+          <div id="overlayLayer" class="absolute inset-0 rounded-md"></div>
+        </div>
+      </div>
+
+      <!-- Mobile Tab Switcher (Image vs Margin Notes on small viewports) -->
+      <div class="no-print lg:hidden surface-card border-t surface-border flex text-xs font-semibold shrink-0">
+        <button id="mobTabImage" class="flex-1 py-2.5 text-center border-b-2 cursor-pointer" style="border-color: #b91c1c;">Essay Image</button>
+        <button id="mobTabNotes" class="flex-1 py-2.5 text-center border-b-2 border-transparent text-muted cursor-pointer">Margin Notes (<span id="mobNotesCount">0</span>)</button>
+      </div>
+    </section>
+
+    <!-- RIGHT RAIL: ENGLISH MARGIN NOTES & TRUE COPY PANEL -->
+    <aside id="notesRail" class="hidden lg:flex lg:w-[360px] xl:w-[400px] shrink-0 flex-col surface-card border-l surface-border min-h-0">
+      <!-- Current Essay Header + Copy Progress -->
+      <div class="p-3 border-b surface-border space-y-2 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0 flex-1">
+            <input id="essayTitleInput" type="text" class="w-full text-sm font-bold bg-transparent border border-transparent hover:border-stone-300 focus:border-stone-400 rounded px-1 -ml-1 py-0.5 outline-none truncate" title="Click to rename student script" />
+            <div id="essayMetaLine" class="text-[11px] text-muted flex items-center gap-2 mt-0.5">
+              <span>Ready</span>
+            </div>
+          </div>
+          <button id="btnRegradeOne" title="Grade / Re-grade this essay with AI" class="no-print px-2.5 py-1.5 rounded-lg text-xs font-semibold border surface-border hover:opacity-85 cursor-pointer shrink-0">
+            Grade Page
+          </button>
+        </div>
+
+        <!-- Copy-to-True-Copy Progress Bar -->
+        <div id="copyProgressWrap" class="flex items-center justify-between gap-2 text-xs pt-0.5">
+          <div class="flex items-center gap-2 flex-1 min-w-0">
+            <span class="text-[11px] font-semibold text-muted shrink-0">True Copy 抄寫進度:</span>
+            <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(120,113,108,0.16);">
+              <div id="copyProgressFill" class="h-full transition-all duration-300" style="width: 0%; background: #16a34a;"></div>
+            </div>
+            <span id="copyProgressLabel" class="font-mono text-[11px] font-bold shrink-0">0/0</span>
+          </div>
+          <button id="btnToggleAllCopied" title="Mark all notes as copied or reset" class="no-print text-[11px] text-muted hover:text-main underline cursor-pointer shrink-0">All ✓</button>
+        </div>
+
+        <!-- Category Filter Tabs -->
+        <div class="no-print flex items-center gap-1 pt-0.5 overflow-x-auto thin-scroll">
+          <button data-nfilter="all" class="nfilter-btn px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer">All</button>
+          <button data-nfilter="grammar" class="nfilter-btn px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer">Grammar</button>
+          <button data-nfilter="logic" class="nfilter-btn px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer">Logic / Contradiction</button>
+          <button data-nfilter="structure" class="nfilter-btn px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer">Structure</button>
+        </div>
+      </div>
+
+      <!-- Overall End Comment Card -->
+      <div id="overallCard" class="hidden px-3 py-2.5 border-b surface-border shrink-0" style="background: rgba(185, 28, 28, 0.04);">
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <span class="text-[11px] font-bold uppercase tracking-wider" style="color: #b91c1c;">End-of-Essay Comment (抄落文尾)</span>
+          <div class="flex items-center gap-2">
+            <button id="btnCopyOverall" class="no-print text-[11px] font-medium text-muted hover:text-main cursor-pointer">Copy</button>
+            <label class="inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer select-none">
+              <input id="chkOverallCopied" type="checkbox" class="accent-green-600 cursor-pointer" />
+              <span>Copied</span>
+            </label>
+          </div>
+        </div>
+        <p id="overallCommentText" class="text-xs leading-relaxed font-medium"></p>
+      </div>
+
+      <!-- Scrollable Annotation Cards -->
+      <div id="notesList" class="flex-1 overflow-y-auto p-3 space-y-2.5 thin-scroll">
+        <!-- Populated by JS -->
+      </div>
+
+      <!-- Bottom Quick Utility Bar -->
+      <div class="no-print px-3 py-2 border-t surface-border flex items-center justify-between gap-2 text-[11px] shrink-0">
+        <span class="text-muted hidden sm:inline">Keys: <kbd class="px-1 py-0.5 rounded border surface-border font-mono">J</kbd>/<kbd class="px-1 py-0.5 rounded border surface-border font-mono">K</kbd> next · <kbd class="px-1 py-0.5 rounded border surface-border font-mono">Space</kbd> tick copied</span>
+        <div class="flex items-center gap-1.5 ml-auto">
+          <button id="btnCopyAllText" class="px-2.5 py-1 rounded border surface-border surface-card font-semibold hover:opacity-85 cursor-pointer">Copy All Notes</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- SETTINGS & RUBRIC MODAL -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" style="background: rgba(15, 14, 12, 0.55); backdrop-filter: blur(2px);">
+    <div class="surface-card border surface-border rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b surface-border flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-bold">AI Grading &amp; Rubric Settings</h2>
+          <p class="text-[11px] text-muted">Keys stay strictly in your browser (localStorage). Never stored on any server.</p>
+        </div>
+        <button id="btnCloseSettings" class="p-1 rounded hover:opacity-70 text-lg leading-none cursor-pointer">&times;</button>
+      </div>
+
+      <div class="p-4 overflow-y-auto space-y-4 text-xs thin-scroll">
+        <!-- Provider -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold mb-1">AI Provider</label>
+            <select id="cfgProvider" class="w-full px-2.5 py-2 rounded-lg border surface-border surface-bg text-xs outline-none">
+              <option value="gemini">Google Gemini (Recommended — best bounding boxes)</option>
+              <option value="openai">OpenAI (GPT-4o / GPT-4.1)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Model</label>
+            <select id="cfgModel" class="w-full px-2.5 py-2 rounded-lg border surface-border surface-bg text-xs outline-none"></select>
+          </div>
+        </div>
+
+        <!-- API Key -->
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="font-semibold">API Key</label>
+            <span id="providerHint" class="text-[11px] text-muted">Get a free key at aistudio.google.com</span>
+          </div>
+          <div class="flex gap-1.5">
+            <input id="cfgApiKey" type="password" placeholder="Paste your API key here..." class="flex-1 px-2.5 py-2 rounded-lg border surface-border surface-bg font-mono text-xs outline-none" />
+            <button id="btnToggleKey" type="button" class="px-2.5 py-2 rounded-lg border surface-border surface-card font-medium cursor-pointer">Show</button>
+          </div>
+          <p class="text-[11px] text-muted mt-1">Tip: Google Gemini 4 Hydrogen (gemini-4-hydrogen) supports the free tier, reads messy handwriting accurately, and returns exact highlight coordinates.</p>
+        </div>
+
+        <!-- Level, Density, Style -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold mb-1">Student Level (決定英文評語深淺)</label>
+            <select id="cfgLevel" class="w-full px-2.5 py-2 rounded-lg border surface-border surface-bg text-xs outline-none">
+              <option value="HKDSE Senior Secondary (S4-S6)">HKDSE / Senior Secondary (S4–S6)</option>
+              <option value="Junior Secondary (S1-S3)">Junior Secondary (S1–S3)</option>
+              <option value="Upper Primary (P4-P6)">Upper Primary (P4–P6)</option>
+              <option value="IGCSE / IB Diploma">IGCSE / IB Diploma</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Annotation Density (每頁標註數量)</label>
+            <select id="cfgDensity" class="w-full px-2.5 py-2 rounded-lg border surface-border surface-bg text-xs outline-none">
+              <option value="focused">Focused (5–8 key errors — fastest to hand-copy)</option>
+              <option value="balanced">Balanced (8–12 points)</option>
+              <option value="thorough">Thorough (12–16 detailed points)</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold mb-1">Margin Feedback Style (英文評語風格)</label>
+          <select id="cfgStyle" class="w-full px-2.5 py-2 rounded-lg border surface-border surface-bg text-xs outline-none">
+            <option value="balanced">Balanced: Guiding Questions + Direct Contradiction Callouts + Grammar Fixes</option>
+            <option value="guiding">Mostly Guiding Questions (Socratic prompts to make students think)</option>
+            <option value="direct">Mostly Direct Point-outs (Explicitly state contradictions, weaknesses & fixes)</option>
+          </select>
+        </div>
+
+        <!-- Optional Topic / Rubric -->
+        <div>
+          <label class="block font-semibold mb-1">Essay Topic / Marking Criteria (Optional 題目要求或評分準則)</label>
+          <textarea id="cfgRubric" rows="3" placeholder="e.g. Topic: Should smartphones be banned in secondary schools? Check for a clear stance, relevant examples, logical consistency across paragraphs, and formal tone." class="w-full px-2.5 py-2 rounded-lg border surface-border surface-bg text-xs outline-none resize-y"></textarea>
+        </div>
+      </div>
+
+      <div class="px-4 py-3 border-t surface-border flex items-center justify-between gap-2 text-xs">
+        <span id="settingsStatus" class="text-[11px] text-muted"></span>
+        <div class="flex items-center gap-2">
+          <button id="btnCancelSettings" class="px-3 py-1.5 rounded-lg border surface-border surface-card font-medium cursor-pointer">Cancel</button>
+          <button id="btnSaveSettings" class="px-4 py-1.5 rounded-lg font-semibold cursor-pointer" style="background: #b91c1c; color: #fff;">Save Settings</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- EDIT / ADD ANNOTATION MODAL -->
+  <div id="editNoteModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3" style="background: rgba(15, 14, 12, 0.55);">
+    <div class="surface-card border surface-border rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-4 py-3 border-b surface-border flex items-center justify-between">
+        <h3 id="editModalTitle" class="text-sm font-bold">Edit Margin Note</h3>
+        <button id="btnCloseEditModal" class="text-lg leading-none cursor-pointer">&times;</button>
+      </div>
+      <div class="p-4 space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold mb-1">Category</label>
+          <select id="editCat" class="w-full px-2.5 py-1.5 rounded-lg border surface-border surface-bg outline-none">
+            <option value="grammar">Grammar / Spelling / Word Choice</option>
+            <option value="logic">Logic / Contradiction / Weak Point</option>
+            <option value="structure">Structure / Transition / Topic Sentence</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">Student Text Quote (Optional)</label>
+          <input id="editQuote" type="text" placeholder="e.g. students doesn't agrees" class="w-full px-2.5 py-1.5 rounded-lg border surface-border surface-bg outline-none" />
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">Short Margin Note (For True Copy 手抄短句)</label>
+          <input id="editHandcopy" type="text" placeholder="e.g. Contradicts Para 1! / tense? → went" class="w-full px-2.5 py-1.5 rounded-lg border surface-border surface-bg outline-none font-semibold" />
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">Guiding Question or Contradiction Diagnosis (English)</label>
+          <textarea id="editDetail" rows="3" placeholder="e.g. Earlier you argued phones ruin focus. How does this point align with your thesis?" class="w-full px-2.5 py-1.5 rounded-lg border surface-border surface-bg outline-none resize-y"></textarea>
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">Suggested Fix (Optional)</label>
+          <input id="editFix" type="text" placeholder="e.g. students disagree" class="w-full px-2.5 py-1.5 rounded-lg border surface-border surface-bg outline-none" />
+        </div>
+      </div>
+      <div class="px-4 py-3 border-t surface-border flex items-center justify-between text-xs">
+        <button id="btnDeleteNote" class="px-2.5 py-1.5 rounded-lg font-medium cursor-pointer" style="color: #dc2626;">Delete Note</button>
+        <div class="flex gap-2">
+          <button id="btnCancelEdit" class="px-3 py-1.5 rounded-lg border surface-border surface-card cursor-pointer">Cancel</button>
+          <button id="btnSaveNote" class="px-3.5 py-1.5 rounded-lg font-semibold cursor-pointer" style="background: #b91c1c; color: #fff;">Save Note</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-lg text-xs font-semibold shadow-lg transition-all duration-200 opacity-0 pointer-events-none" style="background: #1c1917; color: #fafaf9;"></div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // =========================================================================
+    // STATE & CONFIGURATION
+    // =========================================================================
+    const STORAGE_KEY = 'redpen_studio_cfg_v1';
+    const MODELS_BY_PROVIDER = {
+      gemini: [
+        { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Default — Fast, Free Tier & accurate boxes)' },
+        { id: 'gemini-4-neon', label: 'Gemini 4 Neon (Flagship reasoning & deep DSE/IB analysis)' },
+        { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon (Deepest reasoning)' },
+        { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Ultra-low-cost high-volume batch)' }
+      ],
+      openai: [
+        { id: 'gpt-4o', label: 'GPT-4o (Strong vision & essay critique)' },
+        { id: 'gpt-4.1', label: 'GPT-4.1 (High reasoning accuracy)' },
+        { id: 'gpt-4.1-mini', label: 'GPT-4.1 Mini (Fast batch grading)' }
+      ]
+    };
+
+    const CAT_META = {
+      grammar: {
+        label: 'Grammar / Vocab',
+        short: 'Grammar',
+        color: '#dc2626',
+        fill: 'rgba(220, 38, 38, 0.16)',
+        pillClass: 'cat-grammar-pill',
+        boxClass: 'cat-grammar-bg',
+        badgeClass: 'cat-grammar-badge'
+      },
+      logic: {
+        label: 'Logic / Contradiction',
+        short: 'Logic',
+        color: '#2563eb',
+        fill: 'rgba(37, 99, 235, 0.16)',
+        pillClass: 'cat-logic-pill',
+        boxClass: 'cat-logic-bg',
+        badgeClass: 'cat-logic-badge'
+      },
+      structure: {
+        label: 'Structure / Flow',
+        short: 'Structure',
+        color: '#0d9488',
+        fill: 'rgba(13, 148, 136, 0.16)',
+        pillClass: 'cat-structure-pill',
+        boxClass: 'cat-structure-bg',
+        badgeClass: 'cat-structure-badge'
+      }
+    };
+
+    function loadConfig() {
+      const defaults = {
+        provider: 'gemini',
+        model: 'gemini-4-hydrogen',
+        apiKey: '',
+        level: 'HKDSE Senior Secondary (S4-S6)',
+        density: 'focused',
+        style: 'balanced',
+        rubric: ''
+      };
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaults;
+        const merged = { ...defaults, ...JSON.parse(raw) };
+        // Auto-migrate legacy Gemini 2.x selections to Gemini 4 Hydrogen
+        if (merged.provider === 'gemini' && /^gemini-2\./i.test(merged.model || '')) {
+          merged.model = 'gemini-4-hydrogen';
+        }
+        return merged;
+      } catch {
+        return defaults;
+      }
+    }
+
+    function saveConfig(cfg) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg)); } catch {}
+    }
+
+    const state = {
+      config: loadConfig(),
+      essays: [],          // Array of EssayItem
+      activeId: null,      // Current essay id
+      selectedNoteId: null,
+      handCopyMode: true,  // Start with True Copy mode highlighted or toggleable
+      labelMode: 'active', // 'active' | 'all' | 'off'
+      visibleCats: { grammar: true, logic: true, structure: true },
+      queueFilter: 'all',
+      noteFilter: 'all',
+      zoom: 1,             // 'fit' or number
+      zoomMode: 'fit',
+      isGradingBatch: false,
+      stopBatchFlag: false,
+      drawMode: false,
+      mobileTab: 'image',  // 'image' | 'notes'
+      editingNote: null    // { essayId, noteId | null, box_2d }
+    };
+
+    // DOM refs
+    const $ = (id) => document.getElementById(id);
+    const el = {
+      fileInput: $('fileInput'),
+      btnUpload: $('btnUpload'),
+      btnGradeAll: $('btnGradeAll'),
+      btnGradeAllText: $('btnGradeAllText'),
+      btnHandCopyMode: $('btnHandCopyMode'),
+      btnSettings: $('btnSettings'),
+      apiDot: $('apiDot'),
+      modeBadge: $('modeBadge'),
+      batchProgressBar: $('batchProgressBar'),
+      batchProgressText: $('batchProgressText'),
+      batchProgressFill: $('batchProgressFill'),
+      btnStopBatch: $('btnStopBatch'),
+      mobileQueueBar: $('mobileQueueBar'),
+      dropZone: $('dropZone'),
+      dropZoneBtn: $('dropZoneBtn'),
+      queueSummary: $('queueSummary'),
+      queueList: $('queueList'),
+      btnLoadDemos: $('btnLoadDemos'),
+      btnClearAll: $('btnClearAll'),
+      togGrammar: $('togGrammar'),
+      togLogic: $('togLogic'),
+      togStructure: $('togStructure'),
+      selLabelMode: $('selLabelMode'),
+      btnAddHighlight: $('btnAddHighlight'),
+      btnRotate: $('btnRotate'),
+      btnZoomOut: $('btnZoomOut'),
+      btnZoomFit: $('btnZoomFit'),
+      btnZoomIn: $('btnZoomIn'),
+      btnExportPng: $('btnExportPng'),
+      drawModeBanner: $('drawModeBanner'),
+      btnCancelDraw: $('btnCancelDraw'),
+      imageViewport: $('imageViewport'),
+      emptyState: $('emptyState'),
+      essayStageWrap: $('essayStageWrap'),
+      essayImg: $('essayImg'),
+      overlayLayer: $('overlayLayer'),
+      canvasStage: $('canvasStage'),
+      notesRail: $('notesRail'),
+      mobTabImage: $('mobTabImage'),
+      mobTabNotes: $('mobTabNotes'),
+      mobNotesCount: $('mobNotesCount'),
+      essayTitleInput: $('essayTitleInput'),
+      essayMetaLine: $('essayMetaLine'),
+      btnRegradeOne: $('btnRegradeOne'),
+      copyProgressFill: $('copyProgressFill'),
+      copyProgressLabel: $('copyProgressLabel'),
+      btnToggleAllCopied: $('btnToggleAllCopied'),
+      overallCard: $('overallCard'),
+      overallCommentText: $('overallCommentText'),
+      btnCopyOverall: $('btnCopyOverall'),
+      chkOverallCopied: $('chkOverallCopied'),
+      notesList: $('notesList'),
+      btnCopyAllText: $('btnCopyAllText'),
+      btnEmptyUpload: $('btnEmptyUpload'),
+      btnEmptyDemo: $('btnEmptyDemo'),
+      // Settings Modal
+      settingsModal: $('settingsModal'),
+      cfgProvider: $('cfgProvider'),
+      cfgModel: $('cfgModel'),
+      cfgApiKey: $('cfgApiKey'),
+      btnToggleKey: $('btnToggleKey'),
+      providerHint: $('providerHint'),
+      cfgLevel: $('cfgLevel'),
+      cfgDensity: $('cfgDensity'),
+      cfgStyle: $('cfgStyle'),
+      cfgRubric: $('cfgRubric'),
+      settingsStatus: $('settingsStatus'),
+      btnCloseSettings: $('btnCloseSettings'),
+      btnCancelSettings: $('btnCancelSettings'),
+      btnSaveSettings: $('btnSaveSettings'),
+      // Edit Note Modal
+      editNoteModal: $('editNoteModal'),
+      editModalTitle: $('editModalTitle'),
+      btnCloseEditModal: $('btnCloseEditModal'),
+      editCat: $('editCat'),
+      editQuote: $('editQuote'),
+      editHandcopy: $('editHandcopy'),
+      editDetail: $('editDetail'),
+      editFix: $('editFix'),
+      btnDeleteNote: $('btnDeleteNote'),
+      btnCancelEdit: $('btnCancelEdit'),
+      btnSaveNote: $('btnSaveNote'),
+      toast: $('toast')
+    };
+
+    let toastTimer = null;
+    function showToast(msg, duration = 2400) {
+      el.toast.textContent = msg;
+      el.toast.style.opacity = '1';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.toast.style.opacity = '0'; }, duration);
+    }
+
+    function uid(prefix = 'id') {
+      return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // =========================================================================
+    // REALISTIC HANDWRITTEN DEMO ESSAY GENERATOR (EXACT PIXEL BOUNDING BOXES)
+    // =========================================================================
+    function generateHandwrittenEssayCanvas(spec) {
+      const W = 1100;
+      const H = 1480;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      // Warm cream composition paper background with subtle grain
+      ctx.fillStyle = '#fcf9f0';
+      ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 1600; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(130,115,90,0.025)' : 'rgba(255,255,255,0.03)';
+        ctx.fillRect(Math.random() * W, Math.random() * H, 2, 2);
+      }
+
+      // Header band
+      ctx.strokeStyle = '#93c5fd';
+      ctx.lineWidth = 1.6;
+      const lineSpacing = 44;
+      const startY = 198;
+      for (let y = startY; y < H - 50; y += lineSpacing) {
+        ctx.beginPath();
+        ctx.moveTo(40, y);
+        ctx.lineTo(W - 40, y);
+        ctx.stroke();
+      }
+
+      // Double red left margin rule
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.45)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(118, 40); ctx.lineTo(118, H - 40); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(123, 40); ctx.lineTo(123, H - 40); ctx.stroke();
+
+      // School sheet printed header
+      ctx.fillStyle = '#44403c';
+      ctx.font = '600 18px Georgia, serif';
+      ctx.fillText('ENGLISH COMPOSITION SHEET', 142, 74);
+      ctx.font = '500 14px -apple-system, sans-serif';
+      ctx.fillStyle = '#57534e';
+      ctx.fillText(`Name: ${spec.studentName}`, 142, 108);
+      ctx.fillText(`Class: ${spec.studentClass}`, 560, 108);
+      ctx.fillText(`Date: ${spec.date}`, 790, 108);
+      ctx.strokeStyle = '#d6d3d1';
+      ctx.beginPath(); ctx.moveTo(142, 120); ctx.lineTo(W - 55, 120); ctx.stroke();
+
+      // Handwritten ink style
+      const handFont = 'italic 25px "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", Georgia, cursive';
+      const titleFont = 'bold italic 27px "Segoe Print", "Bradley Hand", "Chalkboard SE", Georgia, cursive';
+
+      // Title
+      ctx.fillStyle = '#1e293b';
+      ctx.font = titleFont;
+      ctx.fillText(spec.topic, 146, 174);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.4;
+      const titleW = ctx.measureText(spec.topic).width;
+      ctx.beginPath();
+      ctx.moveTo(146, 180);
+      ctx.lineTo(146 + titleW, 181);
+      ctx.stroke();
+
+      // Render paragraphs word-by-word and capture exact bounding boxes for marked spans
+      const marginL = 144;
+      const maxX = W - 64;
+      let curLine = 0; // 0-indexed line from startY
+      const annotations = [];
+
+      ctx.font = handFont;
+
+      spec.paragraphs.forEach((para, pIdx) => {
+        let curX = marginL + 36; // paragraph indent
+        if (pIdx > 0) curLine += 1; // blank line between paragraphs
+
+        para.segments.forEach((seg) => {
+          const words = seg.text.split(' ');
+          const segBoxes = []; // track per-line bounding boxes if wrapped
+
+          words.forEach((word, wIdx) => {
+            if (!word && wIdx > 0) return;
+            const spaceW = ctx.measureText(' ').width;
+            const wordW = ctx.measureText(word).width;
+            if (curX + wordW > maxX && curX > marginL + 10) {
+              curLine += 1;
+              curX = marginL;
+            }
+            const baselineY = startY + curLine * lineSpacing - 8;
+            // Subtle organic handwriting jitter
+            const jitterY = (Math.sin(curX * 0.04 + curLine) * 1.4);
+            ctx.fillStyle = '#1e293b';
+            ctx.fillText(word, curX, baselineY + jitterY);
+
+            if (seg.annotation) {
+              segBoxes.push({
+                line: curLine,
+                x1: curX - 3,
+                y1: baselineY - 26,
+                x2: curX + wordW + 3,
+                y2: baselineY + 8
+              });
+            }
+            curX += wordW + spaceW;
+          });
+
+          if (seg.annotation && segBoxes.length > 0) {
+            // Group by line and pick the single line containing the largest horizontal span
+            // so line-wrapped phrases never produce an oversized full-width rectangle.
+            const byLine = new Map();
+            segBoxes.forEach(b => {
+              if (!byLine.has(b.line)) byLine.set(b.line, []);
+              byLine.get(b.line).push(b);
+            });
+            let targetBoxes = segBoxes;
+            let bestSpan = -1;
+            for (const lineBoxes of byLine.values()) {
+              const span = Math.max(...lineBoxes.map(b => b.x2)) - Math.min(...lineBoxes.map(b => b.x1));
+              if (span > bestSpan) {
+                bestSpan = span;
+                targetBoxes = lineBoxes;
+              }
+            }
+            const xmin = Math.min(...targetBoxes.map(b => b.x1));
+            const ymin = Math.min(...targetBoxes.map(b => b.y1));
+            const xmax = Math.max(...targetBoxes.map(b => b.x2));
+            const ymax = Math.max(...targetBoxes.map(b => b.y2));
+
+            annotations.push({
+              id: uid('note'),
+              category: seg.annotation.category,
+              subtype: seg.annotation.subtype || '',
+              quote: seg.text.trim(),
+              handcopy_note: seg.annotation.handcopy_note,
+              detail: seg.annotation.detail,
+              fix: seg.annotation.fix || '',
+              copied: false,
+              box_2d: [
+                Math.max(0, Math.round((ymin / H) * 1000)),
+                Math.max(0, Math.round((xmin / W) * 1000)),
+                Math.min(1000, Math.round((ymax / H) * 1000)),
+                Math.min(1000, Math.round((xmax / W) * 1000))
+              ]
+            });
+          }
+        });
+        curLine += 1;
+      });
+
+      // Faint page corner shadow for scanned-paper feel
+      const grad = ctx.createLinearGradient(0, 0, 28, 0);
+      grad.addColorStop(0, 'rgba(0,0,0,0.06)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 28, H);
+
+      // Sort annotations strictly top-to-bottom
+      annotations.sort((a, b) => a.box_2d[0] - b.box_2d[0] || a.box_2d[1] - b.box_2d[1]);
+
+      return {
+        imageDataUrl: canvas.toDataURL('image/jpeg', 0.9),
+        width: W,
+        height: H,
+        annotations
+      };
+    }
+
+    function createDemoEssays() {
+      const demo1Spec = {
+        studentName: 'Chan Siu Ming (07)',
+        studentClass: '4A',
+        date: '12 Dec 2026',
+        topic: 'Should smartphones be banned in secondary schools?',
+        paragraphs: [
+          {
+            segments: [
+              { text: 'Nowadays, almost every secondary student owns a smartphone. While ' },
+              {
+                text: 'many people disagrees',
+                annotation: {
+                  category: 'grammar',
+                  subtype: 'SVA',
+                  handcopy_note: 'SVA → disagree',
+                  detail: 'Subject-verb agreement error: "many people" is plural, so use the base form "disagree".',
+                  fix: 'many people disagree'
+                }
+              },
+              { text: ' on this issue, I strongly believe smartphones should be completely banned in schools because they ' },
+              {
+                text: 'badly effects',
+                annotation: {
+                  category: 'grammar',
+                  subtype: 'Word Form',
+                  handcopy_note: 'verb needed → negatively affect',
+                  detail: '"Effect" is usually a noun here. Use the verb "affect" (and avoid informal "badly").',
+                  fix: 'negatively affect'
+                }
+              },
+              { text: ' classroom focus and ruin face-to-face communication.' }
+            ]
+          },
+          {
+            segments: [
+              { text: 'First of all, phones create serious distractions during lessons. Students constantly check social media and ' },
+              {
+                text: 'play games for a super long time',
+                annotation: {
+                  category: 'logic',
+                  subtype: 'Weak Evidence',
+                  handcopy_note: 'Too vague! Give a concrete classroom example.',
+                  detail: 'Guiding Question: What specific classroom behaviours show distraction? Also replace informal "super long time" with precise evidence.',
+                  fix: 'spend class time playing mobile games instead of taking notes'
+                }
+              },
+              { text: ' instead of listening to teachers. As a result, their exam performance drops quickly.' }
+            ]
+          },
+          {
+            segments: [
+              {
+                text: 'Secondly, smartphones are very useful for learning.',
+                annotation: {
+                  category: 'structure',
+                  subtype: 'Topic Sentence',
+                  handcopy_note: 'Confusing transition! Use a concession (e.g. Admittedly...).',
+                  detail: 'Guiding Question: Your thesis argues for a total ban — why does this paragraph open like a supporting argument FOR phones? Frame it as a counterargument you will rebut.',
+                  fix: 'Admittedly, some argue that smartphones can support learning.'
+                }
+              },
+              { text: ' Students can look up vocabulary instantly and use educational apps, which ' },
+              {
+                text: 'helps students concentrate much better in every lesson.',
+                annotation: {
+                  category: 'logic',
+                  subtype: 'Contradiction',
+                  handcopy_note: 'Contradicts Para 1 & 2! Do phones ruin focus or improve it?',
+                  detail: 'Direct Contradiction: In Para 1–2 you claimed phones destroy classroom concentration, yet here you claim they help students concentrate better in every lesson. Clarify your stance or rebut this claim.',
+                  fix: ''
+                }
+              },
+              { text: ' Therefore, phones are ' },
+              {
+                text: 'absolutly neccessary',
+                annotation: {
+                  category: 'grammar',
+                  subtype: 'Spelling',
+                  handcopy_note: 'sp. → absolutely necessary',
+                  detail: 'Two spelling mistakes in one phrase ("absolutly" and "neccessary").',
+                  fix: 'absolutely necessary'
+                }
+              },
+              { text: ' for modern teenagers.' }
+            ]
+          },
+          {
+            segments: [
+              {
+                text: 'In conclusion, technology is everywhere nowadays.',
+                annotation: {
+                  category: 'structure',
+                  subtype: 'Conclusion Link',
+                  handcopy_note: 'Weak ending — restate your clear stance!',
+                  detail: 'Guiding Question: After reading your conclusion, is your final stance for or against a school ban? Restate your thesis clearly and summarise your main reasons.',
+                  fix: 'In conclusion, schools should ban smartphones during lessons to protect student focus.'
+                }
+              },
+              { text: ' Schools and parents should think carefully about this problem.' }
+            ]
+          }
+        ]
+      };
+
+      const demo2Spec = {
+        studentName: 'Leung Wing Yan (14)',
+        studentClass: '4A',
+        date: '12 Dec 2026',
+        topic: 'Letter to the Editor: Reducing Academic Stress in Hong Kong',
+        paragraphs: [
+          {
+            segments: [
+              { text: 'Dear Editor, I am writing to express my deep concern about the heavy academic pressure faced by Hong Kong teenagers. Recently, ' },
+              {
+                text: 'every students feels',
+                annotation: {
+                  category: 'grammar',
+                  subtype: 'Grammar',
+                  handcopy_note: 'every + singular → every student feels',
+                  detail: '"Every" must be followed by a singular countable noun ("student").',
+                  fix: 'every student feels'
+                }
+              },
+              { text: ' exhausted because of endless tests and tutorial classes.' }
+            ]
+          },
+          {
+            segments: [
+              { text: 'To solve this problem, the government should immediately cancel all public examinations. Without DSE, teenagers will ' },
+              {
+                text: 'never feel any stress again in their lives.',
+                annotation: {
+                  category: 'logic',
+                  subtype: 'Overgeneralisation',
+                  handcopy_note: 'Too extreme! Would cancelling exams really remove ALL stress?',
+                  detail: 'Guiding Question: Is it realistic to claim students would never feel stress again? Consider moderating your claim (e.g., "significantly ease exam anxiety").',
+                  fix: 'experience significantly less exam-related anxiety.'
+                }
+              },
+              { text: ' They can finally sleep enough and enjoy hobbies.' }
+            ]
+          },
+          {
+            segments: [
+              {
+                text: 'On the other hand, universities still need fair exam scores',
+                annotation: {
+                  category: 'logic',
+                  subtype: 'Contradiction',
+                  handcopy_note: 'Contradicts Para 2! How can universities use exam scores if exams are cancelled?',
+                  detail: 'Direct Contradiction: In Para 2 you urged cancelling all public exams, yet here you say universities need exam scores to select students fairly. Propose an alternative (e.g., continuous assessment) instead.',
+                  fix: ''
+                }
+              },
+              { text: ' to admit top applicants. ' },
+              {
+                text: 'Last year, my cousin study',
+                annotation: {
+                  category: 'grammar',
+                  subtype: 'Tense',
+                  handcopy_note: 'past tense → studied',
+                  detail: '"Last year" requires the simple past tense ("studied").',
+                  fix: 'Last year, my cousin studied'
+                }
+              },
+              { text: ' twelve hours daily and still worried about university entrance.' }
+            ]
+          },
+          {
+            segments: [
+              {
+                text: 'Schools should also organise more sports days.',
+                annotation: {
+                  category: 'structure',
+                  subtype: 'Abrupt Shift',
+                  handcopy_note: 'Sudden new idea in closing! Link or move to body para.',
+                  detail: 'Guiding Question: Why introduce a brand-new solution in the final paragraph without explanation? Either develop it in a body paragraph or keep the conclusion focused on summarising.',
+                  fix: ''
+                }
+              },
+              { text: ' I hope the Education Bureau will take action soon. Yours faithfully, Wing Yan.' }
+            ]
+          }
+        ]
+      };
+
+      const d1 = generateHandwrittenEssayCanvas(demo1Spec);
+      const d2 = generateHandwrittenEssayCanvas(demo2Spec);
+
+      return [
+        {
+          id: uid('essay'),
+          name: '4A_07_Chan_Siu_Ming.jpg',
+          imageDataUrl: d1.imageDataUrl,
+          width: d1.width,
+          height: d1.height,
+          status: 'done',
+          isDemo: true,
+          overallComment: 'Good attempt with clear awareness of both sides of the issue. However, Para 3 directly contradicts your thesis in Para 1–2 — remember to rebut counterarguments instead of agreeing with them! Also proofread SVA and spelling carefully.',
+          overallCopied: false,
+          annotations: d1.annotations
+        },
+        {
+          id: uid('essay'),
+          name: '4A_14_Leung_Wing_Yan.jpg',
+          imageDataUrl: d2.imageDataUrl,
+          width: d2.width,
+          height: d2.height,
+          status: 'done',
+          isDemo: true,
+          overallComment: 'Clear letter format and relevant Hong Kong context. Watch out for overgeneralisations ("never feel any stress") and resolve the contradiction between cancelling exams and needing exam scores for university admission.',
+          overallCopied: false,
+          annotations: d2.annotations
+        }
+      ];
+    }
+
+    // =========================================================================
+    // IMAGE PROCESSING & PDF SPLITTING
+    // =========================================================================
+    function fileToDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function loadImage(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
+      });
+    }
+
+    async function normalizeUploadedImage(dataUrl, maxDim = 1800) {
+      const img = await loadImage(dataUrl);
+      let w = img.naturalWidth || img.width;
+      let h = img.naturalHeight || img.height;
+      if (w > maxDim || h > maxDim) {
+        const ratio = Math.min(maxDim / w, maxDim / h);
+        w = Math.round(w * ratio);
+        h = Math.round(h * ratio);
+      }
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      return { imageDataUrl: c.toDataURL('image/jpeg', 0.88), width: w, height: h };
+    }
+
+    async function rotateImage90(essay) {
+      const img = await loadImage(essay.imageDataUrl);
+      const c = document.createElement('canvas');
+      c.width = img.height;
+      c.height = img.width;
+      const ctx = c.getContext('2d');
+      ctx.translate(c.width / 2, c.height / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(img, -img.width / 2, -img.height / 2);
+      essay.imageDataUrl = c.toDataURL('image/jpeg', 0.9);
+      essay.width = c.width;
+      essay.height = c.height;
+      // Rotate existing boxes 90 deg CW: (ymin, xmin, ymax, xmax) -> (xmin, 1000-ymax, xmax, 1000-ymin)
+      essay.annotations.forEach(n => {
+        const [ymin, xmin, ymax, xmax] = n.box_2d;
+        n.box_2d = [xmin, 1000 - ymax, xmax, 1000 - ymin];
+      });
+    }
+
+    // Optional on-demand PDF.js loader (works when opened locally in Chrome/Safari; gracefully notifies under strict CSP)
+    let pdfJsPromise = null;
+    function ensurePdfJs() {
+      if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+      if (pdfJsPromise) return pdfJsPromise;
+      pdfJsPromise = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+        s.onload = () => {
+          if (window.pdfjsLib) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+              'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            resolve(window.pdfjsLib);
+          } else {
+            reject(new Error('PDF.js unavailable'));
+          }
+        };
+        s.onerror = () => reject(new Error('PDF.js blocked by preview sandbox CSP'));
+        document.head.appendChild(s);
+      });
+      return pdfJsPromise;
+    }
+
+    async function handleFilesUpload(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+
+      let addedCount = 0;
+      let firstNewId = null;
+
+      for (const file of files) {
+        if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+          try {
+            showToast(`Splitting PDF "${file.name}" into pages...`, 4000);
+            const pdfjs = await ensurePdfJs();
+            const buf = await file.arrayBuffer();
+            const pdf = await pdfjs.getDocument({ data: buf }).promise;
+            const baseName = file.name.replace(/\.pdf$/i, '');
+            for (let p = 1; p <= pdf.numPages; p++) {
+              const page = await pdf.getPage(p);
+              const viewport = page.getViewport({ scale: 2.0 });
+              const c = document.createElement('canvas');
+              c.width = viewport.width;
+              c.height = viewport.height;
+              const ctx = c.getContext('2d');
+              await page.render({ canvasContext: ctx, viewport }).promise;
+              const normalized = await normalizeUploadedImage(c.toDataURL('image/jpeg', 0.9), 1800);
+              const item = {
+                id: uid('essay'),
+                name: `${baseName}_p${String(p).padStart(2, '0')}.jpg`,
+                imageDataUrl: normalized.imageDataUrl,
+                width: normalized.width,
+                height: normalized.height,
+                status: 'pending',
+                overallComment: '',
+                overallCopied: false,
+                annotations: []
+              };
+              state.essays.push(item);
+              if (!firstNewId) firstNewId = item.id;
+              addedCount++;
+            }
+          } catch (err) {
+            showToast('PDF splitting needs a normal browser tab (or upload JPG/PNG scans directly).', 5000);
+          }
+        } else if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(file.name)) {
+          try {
+            const rawUrl = await fileToDataUrl(file);
+            const normalized = await normalizeUploadedImage(rawUrl, 1800);
+            const item = {
+              id: uid('essay'),
+              name: file.name,
+              imageDataUrl: normalized.imageDataUrl,
+              width: normalized.width,
+              height: normalized.height,
+              status: 'pending',
+              overallComment: '',
+              overallCopied: false,
+              annotations: []
+            };
+            state.essays.push(item);
+            if (!firstNewId) firstNewId = item.id;
+            addedCount++;
+          } catch (err) {
+            showToast(`Could not read ${file.name}`, 3000);
+          }
+        }
+      }
+
+      if (addedCount > 0) {
+        state.activeId = firstNewId;
+        state.selectedNoteId = null;
+        renderAll();
+        showToast(`Added ${addedCount} essay page${addedCount > 1 ? 's' : ''}. Click "Grade Pending" to mark!`);
+      }
+    }
+
+    // =========================================================================
+    // AI VISION GRADING ENGINE (GEMINI & OPENAI)
+    // =========================================================================
+    function buildGradingPrompt(cfg) {
+      const densityGuide = {
+        focused: '5 to 8 of the MOST important errors/issues (prioritize contradictions, weak reasoning, major grammar errors, and structural gaps so the teacher can copy notes quickly).',
+        balanced: '8 to 12 clear, high-value annotations.',
+        thorough: '12 to 16 thorough annotations covering grammar, logic, and structure.'
+      }[cfg.density] || '6 to 10 key annotations.';
+
+      const styleGuide = {
+        balanced: 'For logic/structure issues, mix concise Socratic guiding questions (e.g., "How does this support your thesis?") with direct contradiction/weakness callouts (e.g., "Contradicts Para 1!"). For grammar/spelling, give concise teacher shorthand fixes (e.g., "SVA → don\'t", "sp. → necessary").',
+        guiding: 'Prefer Socratic guiding questions in the margin that prompt the student to rethink weak points, contradictions, or unclear links (e.g., "Does this contradict Para 1?", "What evidence proves this?"). Keep grammar notes brief.',
+        direct: 'Directly point out contradictions, unsupported claims, off-topic sentences, and grammar errors clearly and concisely so the teacher can transcribe them immediately.'
+      }[cfg.style] || '';
+
+      const rubricBlock = cfg.rubric && cfg.rubric.trim()
+        ? `\nTeacher's Essay Topic / Rubric:\n${cfg.rubric.trim()}\n`
+        : '';
+
+      return `You are an experienced English teacher marking a scanned handwritten student essay (${cfg.level}).
+ALL feedback, margin notes, guiding questions, and the overall comment MUST be written in natural, authentic English suitable for a teacher to hand-copy directly onto the student's original paper ("true copy").
+${rubricBlock}
+Carefully read the handwritten essay in the image and identify ${densityGuide}
+
+Categorise every annotation into exactly one of these 3 categories:
+1. "grammar": Grammar, verb tense, subject-verb agreement, spelling, wrong word choice, or punctuation errors.
+2. "logic": Contradictions between sentences/paragraphs, unsupported generalisations, weak reasoning, circular logic, or off-topic claims.
+3. "structure": Missing/weak topic sentences, abrupt paragraph transitions, poor cohesion, or weak conclusion link to the thesis.
+
+Style guidance: ${styleGuide}
+
+CRITICAL COORDINATE RULES:
+- For each annotation, provide "box_2d": [ymin, xmin, ymax, xmax] as integers from 0 to 1000, tightly enclosing the exact handwritten phrase/line on the page where the error or issue occurs (0,0 is top-left; 1000,1000 is bottom-right).
+- Sort the annotations array strictly from top to bottom of the page (ascending ymin).
+- Keep "handcopy_note" VERY concise (3–12 words max!) — natural margin shorthand a teacher can copy onto paper in 5 seconds (e.g., "SVA → disagree", "Contradicts Para 1!", "Why? Give a concrete example.", "Weak link to thesis").
+- Put the fuller English guiding question or contradiction diagnosis in "detail" (1–2 concise sentences).
+- Put an optional clean correction in "fix" (empty string if it's an open guiding question).
+
+Return ONLY valid JSON matching this exact structure:
+{
+  "overall_comment": "2-3 natural English sentences to write at the end of the essay (1 genuine strength + 1-2 specific priorities for improvement).",
+  "annotations": [
+    {
+      "category": "grammar" | "logic" | "structure",
+      "subtype": "short 1-2 word label e.g. SVA, Tense, Spelling, Contradiction, Weak Evidence, Guiding Q, Topic Sentence",
+      "quote": "exact handwritten phrase from the student essay",
+      "handcopy_note": "ultra-short English margin note for hand-copying onto true copy",
+      "detail": "concise English guiding question or direct explanation of the contradiction/error",
+      "fix": "suggested corrected phrasing or empty string",
+      "box_2d": [ymin, xmin, ymax, xmax]
+    }
+  ]
+}`;
+    }
+
+    function parseModelJson(rawText) {
+      let txt = String(rawText || '').trim();
+      const fenceMatch = txt.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      if (fenceMatch) txt = fenceMatch[1].trim();
+      const parsed = JSON.parse(txt);
+      const list = Array.isArray(parsed.annotations) ? parsed.annotations : [];
+      const cleanAnnotations = list
+        .filter(a => a && Array.isArray(a.box_2d) && a.box_2d.length === 4)
+        .map(a => {
+          let [ymin, xmin, ymax, xmax] = a.box_2d.map(Number);
+          // Guard against 0-1 normalized floats if a model ever outputs them
+          if (Math.max(ymin, xmin, ymax, xmax) <= 1.05) {
+            ymin *= 1000; xmin *= 1000; ymax *= 1000; xmax *= 1000;
+          }
+          ymin = Math.max(0, Math.min(990, Math.round(ymin)));
+          xmin = Math.max(0, Math.min(990, Math.round(xmin)));
+          ymax = Math.max(ymin + 12, Math.min(1000, Math.round(ymax)));
+          xmax = Math.max(xmin + 20, Math.min(1000, Math.round(xmax)));
+          const cat = ['grammar', 'logic', 'structure'].includes(a.category) ? a.category : 'grammar';
+          return {
+            id: uid('note'),
+            category: cat,
+            subtype: a.subtype || CAT_META[cat].short,
+            quote: a.quote || '',
+            handcopy_note: a.handcopy_note || a.detail || 'Check this part',
+            detail: a.detail || a.handcopy_note || '',
+            fix: a.fix || '',
+            copied: false,
+            box_2d: [ymin, xmin, ymax, xmax]
+          };
+        })
+        .sort((a, b) => a.box_2d[0] - b.box_2d[0] || a.box_2d[1] - b.box_2d[1]);
+
+      return {
+        overallComment: parsed.overall_comment || '',
+        annotations: cleanAnnotations
+      };
+    }
+
+    async function gradeEssayWithAI(essay) {
+      const cfg = state.config;
+      if (!cfg.apiKey || !cfg.apiKey.trim()) {
+        openSettingsModal('Please enter your Gemini or OpenAI API key first to grade scanned essays.');
+        throw new Error('NO_API_KEY');
+      }
+
+      const base64Data = essay.imageDataUrl.split(',')[1];
+      const mimeMatch = essay.imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
+      const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+      const prompt = buildGradingPrompt(cfg);
+
+      if (cfg.provider === 'gemini') {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey.trim())}`;
+        const isGemini4 = /^gemini-4/i.test(cfg.model || '');
+        const generationConfig = isGemini4
+          ? {
+              thinkingConfig: { thinkingLevel: 'medium' },
+              responseMimeType: 'application/json'
+            }
+          : {
+              temperature: 0.2,
+              responseMimeType: 'application/json'
+            };
+
+        const body = {
+          contents: [{
+            role: 'user',
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: mimeType, data: base64Data } }
+            ]
+          }],
+          generationConfig
+        };
+
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(`Gemini API ${res.status}: ${errText.slice(0, 180)}`);
+        }
+        const json = await res.json();
+        const parts = json?.candidates?.[0]?.content?.parts || [];
+        const text = parts
+          .filter(p => !p.thought && typeof p.text === 'string')
+          .map(p => p.text)
+          .join('')
+          .trim();
+        if (!text) throw new Error('Empty response from Gemini API.');
+        return parseModelJson(text);
+      } else {
+        const url = 'https://api.openai.com/v1/chat/completions';
+        const body = {
+          model: cfg.model,
+          temperature: 0.2,
+          response_format: { type: 'json_object' },
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: essay.imageDataUrl, detail: 'high' } }
+            ]
+          }]
+        };
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${cfg.apiKey.trim()}`
+          },
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(`OpenAI API ${res.status}: ${errText.slice(0, 180)}`);
+        }
+        const json = await res.json();
+        const text = json?.choices?.[0]?.message?.content;
+        if (!text) throw new Error('Empty response from OpenAI API.');
+        return parseModelJson(text);
+      }
+    }
+
+    async function gradeSingleEssay(essay) {
+      essay.status = 'grading';
+      essay.errorMsg = '';
+      renderQueue();
+      renderActiveEssay();
+      try {
+        const result = await gradeEssayWithAI(essay);
+        essay.annotations = result.annotations;
+        essay.overallComment = result.overallComment;
+        essay.overallCopied = false;
+        essay.status = 'done';
+        essay.isDemo = false;
+        if (state.activeId === essay.id) {
+          state.selectedNoteId = essay.annotations[0]?.id || null;
+        }
+        showToast(`Graded "${essay.name}" — ${essay.annotations.length} margin notes found.`);
+      } catch (err) {
+        if (err.message === 'NO_API_KEY') {
+          essay.status = essay.annotations.length ? 'done' : 'pending';
+        } else {
+          essay.status = 'error';
+          const isNetworkBlocked = /failed to fetch|networkerror|load failed/i.test(err.message || '');
+          essay.errorMsg = isNetworkBlocked
+            ? '預覽視窗限制咗外部 API 連線 — 請下載 redpen-essay-marker.html 落電腦／iPad 用 Chrome 或 Safari 直接打開即可連線改文！'
+            : err.message;
+          showToast(essay.errorMsg, 5500);
+        }
+      }
+      renderAll();
+    }
+
+    async function runBatchGrading() {
+      if (state.isGradingBatch) return;
+      const targets = state.essays.filter(e => e.status === 'pending' || e.status === 'error');
+      if (targets.length === 0) {
+        showToast('未有待改嘅作文。請先撳「② 上傳作文相」，或者撳右邊「改呢一頁」重新批改。');
+        return;
+      }
+      if (!state.config.apiKey || !state.config.apiKey.trim()) {
+        openSettingsModal('Enter your Gemini or OpenAI API key to start batch grading.');
+        return;
+      }
+
+      state.isGradingBatch = true;
+      state.stopBatchFlag = false;
+      el.batchProgressBar.classList.remove('hidden');
+
+      let completed = 0;
+      for (const essay of targets) {
+        if (state.stopBatchFlag) break;
+        el.batchProgressText.textContent = `Grading ${completed + 1} of ${targets.length}: ${essay.name}`;
+        el.batchProgressFill.style.width = `${Math.round((completed / targets.length) * 100)}%`;
+        await gradeSingleEssay(essay);
+        completed++;
+        el.batchProgressFill.style.width = `${Math.round((completed / targets.length) * 100)}%`;
+      }
+
+      state.isGradingBatch = false;
+      el.batchProgressBar.classList.add('hidden');
+      renderAll();
+      if (!state.stopBatchFlag) {
+        showToast(`Batch complete! Graded ${completed} essay${completed > 1 ? 's' : ''}.`);
+      } else {
+        showToast('Batch grading paused.');
+      }
+    }
+
+    // =========================================================================
+    // EXPORT HIGH-RES ANNOTATED PNG (ESSAY + HIGHLIGHTS + ENGLISH MARGIN SHEET)
+    // =========================================================================
+    async function exportAnnotatedPng() {
+      const essay = getActiveEssay();
+      if (!essay) return;
+      showToast('Generating annotated PNG...', 2000);
+
+      const img = await loadImage(essay.imageDataUrl);
+      const imgW = img.naturalWidth || img.width;
+      const imgH = img.naturalHeight || img.height;
+      const marginW = Math.max(420, Math.round(imgW * 0.42));
+      const pad = 24;
+
+      const c = document.createElement('canvas');
+      c.width = imgW + marginW;
+      c.height = Math.max(imgH, 900);
+      const ctx = c.getContext('2d');
+
+      // Backgrounds
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, imgW, imgH);
+
+      // Right margin panel background
+      ctx.fillStyle = '#faf8f4';
+      ctx.fillRect(imgW, 0, marginW, c.height);
+      ctx.strokeStyle = '#dfd9ce';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(imgW, 0); ctx.lineTo(imgW, c.height); ctx.stroke();
+
+      const visibleNotes = essay.annotations.filter(n => state.visibleCats[n.category]);
+
+      // Draw highlights & numbered pins on essay image
+      visibleNotes.forEach((n, idx) => {
+        const num = idx + 1;
+        const meta = CAT_META[n.category] || CAT_META.grammar;
+        const [ymin, xmin, ymax, xmax] = n.box_2d;
+        const x = (xmin / 1000) * imgW;
+        const y = (ymin / 1000) * imgH;
+        const w = ((xmax - xmin) / 1000) * imgW;
+        const h = ((ymax - ymin) / 1000) * imgH;
+
+        ctx.fillStyle = meta.fill;
+        ctx.strokeStyle = meta.color;
+        ctx.lineWidth = Math.max(2, imgW * 0.0022);
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Pin badge
+        const r = Math.max(12, Math.round(imgW * 0.013));
+        ctx.fillStyle = meta.color;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 ${Math.round(r * 1.1)}px -apple-system, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(num), x, y + 0.5);
+      });
+
+      // Helper for wrapped text
+      function drawWrappedText(text, x, y, maxWidth, lineHeight, font, color) {
+        ctx.font = font;
+        ctx.fillStyle = color;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        const words = String(text || '').split(/\s+/);
+        let line = '';
+        let curY = y;
+        for (const word of words) {
+          const test = line ? `${line} ${word}` : word;
+          if (ctx.measureText(test).width > maxWidth && line) {
+            ctx.fillText(line, x, curY);
+            line = word;
+            curY += lineHeight;
+          } else {
+            line = test;
+          }
+        }
+        if (line) {
+          ctx.fillText(line, x, curY);
+          curY += lineHeight;
+        }
+        return curY;
+      }
+
+      // Margin panel header
+      let curY = pad;
+      const contentX = imgW + pad;
+      const contentW = marginW - pad * 2;
+      curY = drawWrappedText(essay.name, contentX, curY, contentW, 24, '700 18px -apple-system, sans-serif', '#1c1917');
+      curY = drawWrappedText('English Margin Notes (True Copy Reference)', contentX, curY + 2, contentW, 18, '500 13px -apple-system, sans-serif', '#78716c');
+      curY += 12;
+
+      if (essay.overallComment) {
+        ctx.fillStyle = '#fef2f2';
+        ctx.strokeStyle = '#fecaca';
+        ctx.lineWidth = 1;
+        // Measure comment height roughly
+        const estLines = Math.ceil((essay.overallComment.length * 7.2) / contentW) + 1;
+        const boxH = Math.max(54, estLines * 19 + 28);
+        ctx.beginPath(); ctx.roundRect(contentX, curY, contentW, boxH, 8); ctx.fill(); ctx.stroke();
+        drawWrappedText('OVERALL COMMENT:', contentX + 10, curY + 8, contentW - 20, 16, '700 11px -apple-system, sans-serif', '#b91c1c');
+        const endY = drawWrappedText(essay.overallComment, contentX + 10, curY + 24, contentW - 20, 18, '500 13px -apple-system, sans-serif', '#1c1917');
+        curY = Math.max(curY + boxH, endY + 8) + 14;
+      }
+
+      // Draw each note in margin
+      visibleNotes.forEach((n, idx) => {
+        if (curY > c.height - 60) return;
+        const meta = CAT_META[n.category] || CAT_META.grammar;
+        const num = idx + 1;
+
+        // Number pill
+        ctx.fillStyle = meta.color;
+        ctx.beginPath(); ctx.arc(contentX + 11, curY + 10, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.font = '700 12px -apple-system, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(num), contentX + 11, curY + 10.5);
+
+        // Main handcopy note
+        let nextY = drawWrappedText(
+          `[${n.subtype || meta.short}] ${n.handcopy_note}`,
+          contentX + 28,
+          curY + 1,
+          contentW - 28,
+          19,
+          '700 14px -apple-system, sans-serif',
+          '#1c1917'
+        );
+        if (!state.handCopyMode && n.detail && n.detail !== n.handcopy_note) {
+          nextY = drawWrappedText(n.detail, contentX + 28, nextY + 2, contentW - 28, 17, '400 12.5px -apple-system, sans-serif', '#57534e');
+        }
+        if (n.quote) {
+          nextY = drawWrappedText(`"${n.quote}"`, contentX + 28, nextY + 2, contentW - 28, 16, 'italic 12px Georgia, serif', '#78716c');
+        }
+        curY = nextY + 12;
+        ctx.strokeStyle = '#e7e5e4';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(contentX, curY - 6); ctx.lineTo(contentX + contentW, curY - 6); ctx.stroke();
+      });
+
+      const link = document.createElement('a');
+      link.download = `${essay.name.replace(/\.[^.]+$/, '')}_annotated.png`;
+      link.href = c.toDataURL('image/png');
+      link.click();
+      showToast('Annotated PNG exported!');
+    }
+
+    // =========================================================================
+    // RENDERING
+    // =========================================================================
+    function getActiveEssay() {
+      return state.essays.find(e => e.id === state.activeId) || null;
+    }
+
+    function getFilteredNotes(essay) {
+      if (!essay) return [];
+      return essay.annotations.filter(n => {
+        if (state.noteFilter !== 'all' && n.category !== state.noteFilter) return false;
+        return true;
+      });
+    }
+
+    function renderHeaderState() {
+      const hasKey = Boolean(state.config.apiKey && state.config.apiKey.trim());
+      el.apiDot.style.background = hasKey ? '#16a34a' : '#d97706';
+      el.modeBadge.textContent = hasKey
+        ? `${state.config.provider === 'gemini' ? 'Gemini' : 'OpenAI'} · ${state.config.model}`
+        : 'Demo Mode · Add API Key';
+
+      const pendingCount = state.essays.filter(e => e.status === 'pending' || e.status === 'error').length;
+      el.btnGradeAllText.textContent = pendingCount > 0 ? `③ 開始 AI 改文 (${pendingCount})` : '③ 開始 AI 改文';
+
+      if (state.handCopyMode) {
+        el.btnHandCopyMode.style.background = '#1c1917';
+        el.btnHandCopyMode.style.color = '#fafaf9';
+        el.btnHandCopyMode.style.borderColor = '#1c1917';
+      } else {
+        el.btnHandCopyMode.style.background = 'transparent';
+        el.btnHandCopyMode.style.color = 'var(--foreground, #1c1917)';
+        el.btnHandCopyMode.style.borderColor = 'var(--border, #dfd9ce)';
+      }
+
+      // Category toggle button opacity
+      el.togGrammar.style.opacity = state.visibleCats.grammar ? '1' : '0.38';
+      el.togLogic.style.opacity = state.visibleCats.logic ? '1' : '0.38';
+      el.togStructure.style.opacity = state.visibleCats.structure ? '1' : '0.38';
+      el.selLabelMode.value = state.labelMode;
+    }
+
+    function renderQueue() {
+      const filtered = state.essays.filter(e => {
+        if (state.queueFilter === 'pending') return e.status === 'pending' || e.status === 'error';
+        if (state.queueFilter === 'done') return e.status === 'done';
+        return true;
+      });
+
+      el.queueSummary.textContent = `Essays (${state.essays.length})`;
+
+      document.querySelectorAll('.qfilter-btn').forEach(btn => {
+        const active = btn.dataset.qfilter === state.queueFilter;
+        btn.style.background = active ? 'var(--card, #fff)' : 'transparent';
+        btn.style.color = active ? 'var(--foreground, #1c1917)' : 'var(--muted-foreground, #686259)';
+        btn.style.fontWeight = active ? '700' : '500';
+      });
+
+      // Desktop queue
+      if (filtered.length === 0) {
+        el.queueList.innerHTML = `<div class="text-center py-6 px-3 text-xs text-muted">No essays in this view.</div>`;
+      } else {
+        el.queueList.innerHTML = filtered.map(essay => {
+          const isActive = essay.id === state.activeId;
+          const total = essay.annotations.length;
+          const copied = essay.annotations.filter(a => a.copied).length;
+          const pct = total > 0 ? Math.round((copied / total) * 100) : 0;
+
+          let statusBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold" style="background:rgba(120,113,108,0.14);">Pending</span>`;
+          if (essay.status === 'grading') {
+            statusBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold" style="background:rgba(217,119,6,0.16); color:#b45309;">Grading…</span>`;
+          } else if (essay.status === 'done') {
+            statusBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold" style="background:rgba(22,163,74,0.14); color:#15803d;">${total} notes</span>`;
+          } else if (essay.status === 'error') {
+            statusBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold" style="background:rgba(220,38,38,0.14); color:#dc2626;">Error</span>`;
+          }
+
+          return `
+            <div data-essay-id="${essay.id}" title="${escapeHtml(essay.name)}" class="queue-item group flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition ${isActive ? 'surface-card shadow-sm' : 'border-transparent hover:surface-card'}" style="${isActive ? 'border-color: #b91c1c;' : ''}">
+              <img src="${essay.imageDataUrl}" alt="" class="w-10 h-13 object-cover rounded border surface-border shrink-0 bg-white" />
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-semibold truncate">${escapeHtml(essay.name)}</div>
+                <div class="flex items-center justify-between gap-1 mt-1">
+                  ${statusBadge}
+                  ${total > 0 ? `<span class="text-[10px] font-mono text-muted">${copied}/${total} ✓</span>` : ''}
+                </div>
+                ${total > 0 ? `
+                  <div class="w-full h-1 rounded-full mt-1.5 overflow-hidden" style="background:rgba(120,113,108,0.16);">
+                    <div class="h-full" style="width:${pct}%; background:#16a34a;"></div>
+                  </div>
+                ` : ''}
+              </div>
+              <button data-remove-essay="${essay.id}" title="Remove essay" class="opacity-0 group-hover:opacity-100 p-1 text-muted hover:text-red-600 text-sm leading-none cursor-pointer">&times;</button>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Mobile queue strip
+      el.mobileQueueBar.innerHTML = state.essays.map(essay => {
+        const isActive = essay.id === state.activeId;
+        const total = essay.annotations.length;
+        const copied = essay.annotations.filter(a => a.copied).length;
+        return `
+          <button data-essay-id="${essay.id}" class="queue-item inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border cursor-pointer shrink-0 ${isActive ? 'surface-card font-bold' : 'surface-border text-muted'}" style="${isActive ? 'border-color:#b91c1c;' : ''}">
+            <span class="max-w-[130px] truncate">${escapeHtml(essay.name)}</span>
+            ${essay.status === 'done' ? `<span class="text-[10px] font-mono opacity-80">${copied}/${total}</span>` : `<span class="text-[10px] opacity-70">•</span>`}
+          </button>
+        `;
+      }).join('') + `<button id="mobQuickUpload" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border border-dashed surface-border cursor-pointer shrink-0">+ Add</button>`;
+
+      const mobAdd = document.getElementById('mobQuickUpload');
+      if (mobAdd) mobAdd.addEventListener('click', () => el.fileInput.click());
+    }
+
+    function applyZoom() {
+      if (state.zoomMode === 'fit') {
+        el.essayStageWrap.style.width = '';
+        el.essayStageWrap.style.maxWidth = '100%';
+        el.essayImg.style.width = 'auto';
+        el.essayImg.style.maxHeight = 'calc(100vh - 165px)';
+        el.btnZoomFit.textContent = 'Fit';
+      } else {
+        const essay = getActiveEssay();
+        const baseW = essay ? Math.min(essay.width, 920) : 820;
+        const targetW = Math.round(baseW * state.zoom);
+        el.essayStageWrap.style.maxWidth = 'none';
+        el.essayStageWrap.style.width = `${targetW}px`;
+        el.essayImg.style.width = '100%';
+        el.essayImg.style.maxHeight = 'none';
+        el.btnZoomFit.textContent = `${Math.round(state.zoom * 100)}%`;
+      }
+    }
+
+    function renderActiveEssay() {
+      const essay = getActiveEssay();
+      if (!essay) {
+        el.emptyState.classList.remove('hidden');
+        el.essayStageWrap.classList.add('hidden');
+        el.essayTitleInput.value = '';
+        el.essayMetaLine.textContent = 'No essay selected';
+        el.overallCard.classList.add('hidden');
+        el.notesList.innerHTML = `<div class="text-center py-8 text-xs text-muted">Upload scanned essays or load the demos to see English margin annotations.</div>`;
+        el.copyProgressLabel.textContent = '0/0';
+        el.copyProgressFill.style.width = '0%';
+        el.mobNotesCount.textContent = '0';
+        return;
+      }
+
+      el.emptyState.classList.add('hidden');
+      el.essayStageWrap.classList.remove('hidden');
+      if (el.essayImg.src !== essay.imageDataUrl) {
+        el.essayImg.src = essay.imageDataUrl;
+      }
+      applyZoom();
+
+      // Render overlay highlights on essay image
+      const visibleNotes = essay.annotations.filter(n => state.visibleCats[n.category]);
+      el.overlayLayer.innerHTML = visibleNotes.map((n) => {
+        const globalNum = essay.annotations.findIndex(a => a.id === n.id) + 1;
+        const meta = CAT_META[n.category] || CAT_META.grammar;
+        const [ymin, xmin, ymax, xmax] = n.box_2d;
+        const topPct = ymin / 10;
+        const leftPct = xmin / 10;
+        const wPct = Math.max(2, (xmax - xmin) / 10);
+        const hPct = Math.max(1.8, (ymax - ymin) / 10);
+
+        const isSel = n.id === state.selectedNoteId;
+        const calloutBelow = topPct < 15;
+        const alignRight = leftPct > 58;
+        const calloutModeClass = state.labelMode === 'active' ? 'active-only' : 'compact';
+
+        return `
+          <div data-note-id="${n.id}" class="hl-box ${meta.boxClass} ${isSel ? 'selected' : ''} ${n.copied ? 'copied' : ''}"
+               style="top:${topPct}%; left:${leftPct}%; width:${wPct}%; height:${hPct}%;">
+            <span class="hl-pin ${meta.badgeClass}">${n.copied ? '✓' : globalNum}</span>
+            ${state.labelMode !== 'off' ? `
+              <div class="hl-callout ${calloutModeClass} ${calloutBelow ? 'below' : ''} ${alignRight ? 'align-right' : ''}">
+                <span style="color:${meta.color}; font-weight:800;">#${globalNum}</span> ${escapeHtml(n.handcopy_note)}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+
+      // Right Panel Header
+      el.essayTitleInput.value = essay.name;
+      const gCount = essay.annotations.filter(a => a.category === 'grammar').length;
+      const lCount = essay.annotations.filter(a => a.category === 'logic').length;
+      const sCount = essay.annotations.filter(a => a.category === 'structure').length;
+
+      if (essay.status === 'grading') {
+        el.essayMetaLine.innerHTML = `<span style="color:#b45309; font-weight:600;">AI is reading handwriting &amp; locating errors...</span>`;
+      } else if (essay.status === 'error') {
+        el.essayMetaLine.innerHTML = `<span style="color:#dc2626; font-weight:600;">${escapeHtml(essay.errorMsg || 'Grading failed')}</span>`;
+      } else if (essay.status === 'pending') {
+        el.essayMetaLine.innerHTML = `<span>Pending AI grading · Click "Grade Page"</span>`;
+      } else {
+        el.essayMetaLine.innerHTML = `
+          <span>${essay.isDemo ? 'Demo · ' : ''}${essay.annotations.length} notes</span>
+          <span>·</span>
+          <span style="color:#dc2626;">${gCount} Gram</span>
+          <span style="color:#2563eb;">${lCount} Logic</span>
+          <span style="color:#0d9488;">${sCount} Struct</span>
+        `;
+      }
+      el.btnRegradeOne.textContent = essay.status === 'done' ? 'Re-grade' : 'Grade Page';
+
+      // Copy Progress
+      const total = essay.annotations.length;
+      const copied = essay.annotations.filter(a => a.copied).length;
+      const pct = total > 0 ? Math.round((copied / total) * 100) : 0;
+      el.copyProgressLabel.textContent = `${copied}/${total}`;
+      el.copyProgressFill.style.width = `${pct}%`;
+      el.mobNotesCount.textContent = String(total);
+
+      // Filter button styling
+      document.querySelectorAll('.nfilter-btn').forEach(btn => {
+        const active = btn.dataset.nfilter === state.noteFilter;
+        btn.style.background = active ? '#1c1917' : 'transparent';
+        btn.style.color = active ? '#fafaf9' : 'var(--muted-foreground, #686259)';
+      });
+
+      // Overall comment card
+      if (essay.overallComment) {
+        el.overallCard.classList.remove('hidden');
+        el.overallCommentText.textContent = essay.overallComment;
+        el.chkOverallCopied.checked = Boolean(essay.overallCopied);
+        el.overallCommentText.style.opacity = essay.overallCopied ? '0.5' : '1';
+      } else {
+        el.overallCard.classList.add('hidden');
+      }
+
+      // Annotation cards
+      const filteredNotes = getFilteredNotes(essay);
+      if ((essay.status === 'pending' || essay.status === 'error') && essay.annotations.length === 0) {
+        const hasKey = Boolean(state.config.apiKey && state.config.apiKey.trim());
+        el.notesList.innerHTML = `
+          <div class="text-center py-8 px-4 space-y-3 rounded-xl border border-dashed surface-border">
+            <div class="text-sm font-bold">${essay.status === 'error' ? '未能連線批改' : '已上傳！準備好批改'}</div>
+            <p class="text-xs text-muted leading-relaxed">
+              ${essay.status === 'error'
+                ? escapeHtml(essay.errorMsg || '批改失敗，請檢查 API Key 或網絡。')
+                : (hasKey
+                    ? '撳下面粒紅色掣，AI 就會自動識字、喺原圖 highlight 錯處，並寫好英文 margin notes！'
+                    : '首次使用請先撳「① 設定 API Key」貼上免費 Gemini API Key，再撳下面粒掣就可以自動改文。')}
+            </p>
+            <div class="flex flex-col gap-2 pt-1">
+              <button id="btnInlineGradeNow" class="w-full py-2.5 px-4 rounded-lg text-xs font-bold shadow-sm cursor-pointer" style="background:#b91c1c; color:#ffffff;">
+                ⚡ 立即 AI 批改呢一頁 (Grade This Page)
+              </button>
+              ${!hasKey ? `
+                <button id="btnInlineOpenSettings" class="w-full py-2 px-4 rounded-lg text-xs font-semibold border surface-border surface-card cursor-pointer">
+                  ① 先設定免費 Gemini API Key
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+        const inlineGradeBtn = document.getElementById('btnInlineGradeNow');
+        if (inlineGradeBtn) inlineGradeBtn.addEventListener('click', () => gradeSingleEssay(essay));
+        const inlineCfgBtn = document.getElementById('btnInlineOpenSettings');
+        if (inlineCfgBtn) inlineCfgBtn.addEventListener('click', () => openSettingsModal());
+        return;
+      }
+
+      if (filteredNotes.length === 0) {
+        el.notesList.innerHTML = `<div class="text-center py-8 text-xs text-muted">No annotations in this category.</div>`;
+        return;
+      }
+
+      el.notesList.innerHTML = filteredNotes.map(n => {
+        const globalNum = essay.annotations.findIndex(a => a.id === n.id) + 1;
+        const meta = CAT_META[n.category] || CAT_META.grammar;
+        const isSel = n.id === state.selectedNoteId;
+
+        if (state.handCopyMode) {
+          // TRUE COPY COMPACT HAND-COPY CARD
+          return `
+            <div data-card-note-id="${n.id}" class="note-card rounded-xl border p-3 transition cursor-pointer ${isSel ? 'shadow-md' : 'hover:opacity-95'}"
+                 style="border-color: ${isSel ? meta.color : 'var(--card-border, #e6e0d6)'}; opacity: ${n.copied ? '0.52' : '1'}; background: ${isSel ? 'rgba(245,158,11,0.06)' : 'var(--card, #ffffff)'};">
+              <div class="flex items-start gap-2.5">
+                <span class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5 ${meta.badgeClass}">${globalNum}</span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center justify-between gap-1.5 mb-1">
+                    <span class="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${meta.pillClass}">${escapeHtml(n.subtype || meta.short)}</span>
+                    <div class="flex items-center gap-2">
+                      <button data-edit-note="${n.id}" class="no-print text-[11px] text-muted hover:text-main cursor-pointer">Edit</button>
+                      <label class="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer select-none" onclick="event.stopPropagation()">
+                        <input type="checkbox" data-copy-chk="${n.id}" ${n.copied ? 'checked' : ''} class="w-4 h-4 accent-green-600 cursor-pointer" />
+                        <span class="${n.copied ? 'text-green-700' : 'text-muted'}">${n.copied ? 'Copied' : 'Copy'}</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div class="text-sm font-bold leading-snug tracking-tight" style="${n.copied ? 'text-decoration: line-through;' : ''}">${escapeHtml(n.handcopy_note)}</div>
+                  ${n.quote ? `<div class="text-[11px] text-muted mt-1 italic truncate">Ref: "${escapeHtml(n.quote)}"</div>` : ''}
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        // DETAILED TEACHER CARD
+        return `
+          <div data-card-note-id="${n.id}" class="note-card rounded-xl border p-3 transition cursor-pointer ${isSel ? 'shadow-md' : 'hover:opacity-95'}"
+               style="border-color: ${isSel ? meta.color : 'var(--card-border, #e6e0d6)'}; opacity: ${n.copied ? '0.56' : '1'}; background: ${isSel ? 'rgba(245,158,11,0.06)' : 'var(--card, #ffffff)'};">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <div class="flex items-center gap-1.5">
+                <span class="w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold ${meta.badgeClass}">${globalNum}</span>
+                <span class="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${meta.pillClass}">${escapeHtml(n.subtype || meta.label)}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button data-edit-note="${n.id}" class="no-print text-[11px] text-muted hover:text-main cursor-pointer">Edit</button>
+                <label class="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer select-none" onclick="event.stopPropagation()">
+                  <input type="checkbox" data-copy-chk="${n.id}" ${n.copied ? 'checked' : ''} class="w-3.5 h-3.5 accent-green-600 cursor-pointer" />
+                  <span class="${n.copied ? 'text-green-700' : 'text-muted'}">${n.copied ? 'Copied' : 'Copy'}</span>
+                </label>
+              </div>
+            </div>
+
+            ${n.quote ? `<div class="text-[11px] italic text-muted px-2 py-1 rounded mb-1.5" style="background:rgba(120,113,108,0.08);">"${escapeHtml(n.quote)}"</div>` : ''}
+
+            <div class="text-xs font-bold mb-1">Margin note: <span style="color:${meta.color};">${escapeHtml(n.handcopy_note)}</span></div>
+            ${n.detail ? `<p class="text-xs leading-relaxed text-main">${escapeHtml(n.detail)}</p>` : ''}
+            ${n.fix ? `<div class="mt-1.5 text-[11px] font-medium px-2 py-1 rounded" style="background:rgba(22,163,74,0.09); color:#15803d;"><strong>Suggested fix:</strong> ${escapeHtml(n.fix)}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderMobileLayout() {
+      const isMobile = window.innerWidth < 1024;
+      if (!isMobile) {
+        el.canvasStage.classList.remove('hidden');
+        el.notesRail.classList.remove('hidden');
+        el.notesRail.classList.add('flex');
+        return;
+      }
+      if (state.mobileTab === 'image') {
+        el.imageViewport.classList.remove('hidden');
+        el.notesRail.classList.add('hidden');
+        el.notesRail.classList.remove('flex');
+        el.mobTabImage.style.borderColor = '#b91c1c';
+        el.mobTabImage.classList.remove('text-muted');
+        el.mobTabNotes.style.borderColor = 'transparent';
+        el.mobTabNotes.classList.add('text-muted');
+      } else {
+        el.imageViewport.classList.add('hidden');
+        el.notesRail.classList.remove('hidden');
+        el.notesRail.classList.add('flex');
+        el.notesRail.style.flex = '1 1 auto';
+        el.mobTabNotes.style.borderColor = '#b91c1c';
+        el.mobTabNotes.classList.remove('text-muted');
+        el.mobTabImage.style.borderColor = 'transparent';
+        el.mobTabImage.classList.add('text-muted');
+      }
+    }
+
+    function renderAll() {
+      renderHeaderState();
+      renderQueue();
+      renderActiveEssay();
+      renderMobileLayout();
+    }
+
+    function selectNote(noteId, scrollCard = true, scrollBox = false) {
+      state.selectedNoteId = noteId;
+      renderActiveEssay();
+      if (scrollCard) {
+        const card = el.notesList.querySelector(`[data-card-note-id="${noteId}"]`);
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      if (scrollBox) {
+        const box = el.overlayLayer.querySelector(`[data-note-id="${noteId}"]`);
+        if (box) {
+          box.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+          box.classList.add('pulse-once');
+        }
+      }
+    }
+
+    // =========================================================================
+    // SETTINGS & EDIT MODALS
+    // =========================================================================
+    function populateModelSelect(provider, selectedModel) {
+      const models = MODELS_BY_PROVIDER[provider] || MODELS_BY_PROVIDER.gemini;
+      el.cfgModel.innerHTML = models.map(m =>
+        `<option value="${m.id}" ${m.id === selectedModel ? 'selected' : ''}>${m.label}</option>`
+      ).join('');
+      el.providerHint.textContent = provider === 'gemini'
+        ? 'Get a free key at aistudio.google.com'
+        : 'Get a key at platform.openai.com/api-keys';
+    }
+
+    function openSettingsModal(statusMsg = '') {
+      const c = state.config;
+      el.cfgProvider.value = c.provider;
+      populateModelSelect(c.provider, c.model);
+      el.cfgApiKey.value = c.apiKey || '';
+      el.cfgApiKey.type = 'password';
+      el.btnToggleKey.textContent = 'Show';
+      el.cfgLevel.value = c.level;
+      el.cfgDensity.value = c.density;
+      el.cfgStyle.value = c.style;
+      el.cfgRubric.value = c.rubric || '';
+      el.settingsStatus.textContent = statusMsg;
+      el.settingsStatus.style.color = statusMsg ? '#b91c1c' : 'var(--muted-foreground, #686259)';
+      el.settingsModal.classList.remove('hidden');
+    }
+
+    function closeSettingsModal() {
+      el.settingsModal.classList.add('hidden');
+    }
+
+    function openEditNoteModal(essayId, noteId = null, box2d = null) {
+      const essay = state.essays.find(e => e.id === essayId);
+      if (!essay) return;
+      const existing = noteId ? essay.annotations.find(n => n.id === noteId) : null;
+      state.editingNote = {
+        essayId,
+        noteId: existing ? existing.id : null,
+        box_2d: existing ? existing.box_2d : (box2d || [200, 150, 260, 500])
+      };
+      el.editModalTitle.textContent = existing ? 'Edit Margin Note' : 'Add Custom Highlight & Note';
+      el.editCat.value = existing ? existing.category : 'logic';
+      el.editQuote.value = existing ? existing.quote : '';
+      el.editHandcopy.value = existing ? existing.handcopy_note : '';
+      el.editDetail.value = existing ? existing.detail : '';
+      el.editFix.value = existing ? existing.fix : '';
+      el.btnDeleteNote.classList.toggle('hidden', !existing);
+      el.editNoteModal.classList.remove('hidden');
+      setTimeout(() => el.editHandcopy.focus(), 50);
+    }
+
+    function closeEditNoteModal() {
+      el.editNoteModal.classList.add('hidden');
+      state.editingNote = null;
+    }
+
+    // =========================================================================
+    // MANUAL HIGHLIGHT DRAWING ON ESSAY IMAGE
+    // =========================================================================
+    let drawStart = null;
+    let drawRectEl = null;
+
+    function setDrawMode(on) {
+      state.drawMode = on;
+      el.drawModeBanner.classList.toggle('hidden', !on);
+      el.overlayLayer.style.cursor = on ? 'crosshair' : 'default';
+      el.btnAddHighlight.style.background = on ? '#b91c1c' : '';
+      el.btnAddHighlight.style.color = on ? '#ffffff' : '';
+    }
+
+    el.overlayLayer.addEventListener('pointerdown', (e) => {
+      if (!state.drawMode) return;
+      if (e.target.closest('.hl-box')) return;
+      const rect = el.overlayLayer.getBoundingClientRect();
+      drawStart = {
+        x: Math.max(0, Math.min(rect.width, e.clientX - rect.left)),
+        y: Math.max(0, Math.min(rect.height, e.clientY - rect.top)),
+        rect
+      };
+      drawRectEl = document.createElement('div');
+      drawRectEl.className = 'draw-rect';
+      drawRectEl.style.left = `${drawStart.x}px`;
+      drawRectEl.style.top = `${drawStart.y}px`;
+      drawRectEl.style.width = '0px';
+      drawRectEl.style.height = '0px';
+      el.overlayLayer.appendChild(drawRectEl);
+      el.overlayLayer.setPointerCapture(e.pointerId);
+    });
+
+    el.overlayLayer.addEventListener('pointermove', (e) => {
+      if (!drawStart || !drawRectEl) return;
+      const r = drawStart.rect;
+      const curX = Math.max(0, Math.min(r.width, e.clientX - r.left));
+      const curY = Math.max(0, Math.min(r.height, e.clientY - r.top));
+      const x = Math.min(drawStart.x, curX);
+      const y = Math.min(drawStart.y, curY);
+      const w = Math.abs(curX - drawStart.x);
+      const h = Math.abs(curY - drawStart.y);
+      drawRectEl.style.left = `${x}px`;
+      drawRectEl.style.top = `${y}px`;
+      drawRectEl.style.width = `${w}px`;
+      drawRectEl.style.height = `${h}px`;
+    });
+
+    el.overlayLayer.addEventListener('pointerup', (e) => {
+      if (!drawStart || !drawRectEl) return;
+      const r = drawStart.rect;
+      const curX = Math.max(0, Math.min(r.width, e.clientX - r.left));
+      const curY = Math.max(0, Math.min(r.height, e.clientY - r.top));
+      const x1 = Math.min(drawStart.x, curX);
+      const y1 = Math.min(drawStart.y, curY);
+      const x2 = Math.max(drawStart.x, curX);
+      const y2 = Math.max(drawStart.y, curY);
+      drawRectEl.remove();
+      drawRectEl = null;
+      drawStart = null;
+
+      if (x2 - x1 < 12 || y2 - y1 < 10) return;
+      const essay = getActiveEssay();
+      if (!essay) return;
+      const box2d = [
+        Math.round((y1 / r.height) * 1000),
+        Math.round((x1 / r.width) * 1000),
+        Math.round((y2 / r.height) * 1000),
+        Math.round((x2 / r.width) * 1000)
+      ];
+      setDrawMode(false);
+      openEditNoteModal(essay.id, null, box2d);
+    });
+
+    // =========================================================================
+    // EVENT LISTENERS
+    // =========================================================================
+    el.btnUpload.addEventListener('click', () => el.fileInput.click());
+    el.dropZoneBtn.addEventListener('click', () => el.fileInput.click());
+    el.btnEmptyUpload.addEventListener('click', () => el.fileInput.click());
+    el.fileInput.addEventListener('change', (e) => {
+      handleFilesUpload(e.target.files);
+      e.target.value = '';
+    });
+
+    // Global drag-and-drop anywhere on window
+    ['dragenter', 'dragover'].forEach(evt => {
+      window.addEventListener(evt, (e) => {
+        e.preventDefault();
+        el.dropZone.classList.add('drop-active');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+      window.addEventListener(evt, (e) => {
+        e.preventDefault();
+        el.dropZone.classList.remove('drop-active');
+      });
+    });
+    window.addEventListener('drop', (e) => {
+      if (e.dataTransfer?.files?.length) {
+        handleFilesUpload(e.dataTransfer.files);
+      }
+    });
+
+    // Header actions
+    el.btnGradeAll.addEventListener('click', runBatchGrading);
+    el.btnStopBatch.addEventListener('click', () => { state.stopBatchFlag = true; });
+
+    el.btnHandCopyMode.addEventListener('click', () => {
+      state.handCopyMode = !state.handCopyMode;
+      renderAll();
+      showToast(state.handCopyMode ? 'True Copy 精簡手抄模式 ON' : 'Detailed 詳細評語模式 ON');
+    });
+
+    el.btnSettings.addEventListener('click', () => openSettingsModal());
+    el.btnCloseSettings.addEventListener('click', closeSettingsModal);
+    el.btnCancelSettings.addEventListener('click', closeSettingsModal);
+    el.cfgProvider.addEventListener('change', (e) => {
+      const prov = e.target.value;
+      populateModelSelect(prov, MODELS_BY_PROVIDER[prov][0].id);
+    });
+    el.btnToggleKey.addEventListener('click', () => {
+      const isPwd = el.cfgApiKey.type === 'password';
+      el.cfgApiKey.type = isPwd ? 'text' : 'password';
+      el.btnToggleKey.textContent = isPwd ? 'Hide' : 'Show';
+    });
+    el.btnSaveSettings.addEventListener('click', () => {
+      state.config = {
+        provider: el.cfgProvider.value,
+        model: el.cfgModel.value,
+        apiKey: el.cfgApiKey.value.trim(),
+        level: el.cfgLevel.value,
+        density: el.cfgDensity.value,
+        style: el.cfgStyle.value,
+        rubric: el.cfgRubric.value.trim()
+      };
+      saveConfig(state.config);
+      closeSettingsModal();
+      renderHeaderState();
+      showToast('Settings saved locally in browser.');
+    });
+
+    // Queue filter & interactions
+    document.querySelectorAll('.qfilter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.queueFilter = btn.dataset.qfilter;
+        renderQueue();
+      });
+    });
+
+    function handleQueueClick(e) {
+      const removeBtn = e.target.closest('[data-remove-essay]');
+      if (removeBtn) {
+        e.stopPropagation();
+        const id = removeBtn.dataset.removeEssay;
+        state.essays = state.essays.filter(x => x.id !== id);
+        if (state.activeId === id) {
+          state.activeId = state.essays[0]?.id || null;
+          state.selectedNoteId = null;
+        }
+        renderAll();
+        return;
+      }
+      const item = e.target.closest('.queue-item');
+      if (item) {
+        state.activeId = item.dataset.essayId;
+        const essay = getActiveEssay();
+        state.selectedNoteId = essay?.annotations[0]?.id || null;
+        renderAll();
+      }
+    }
+    el.queueList.addEventListener('click', handleQueueClick);
+    el.mobileQueueBar.addEventListener('click', handleQueueClick);
+
+    el.btnLoadDemos.addEventListener('click', loadDemos);
+    el.btnEmptyDemo.addEventListener('click', loadDemos);
+    function loadDemos() {
+      const demos = createDemoEssays();
+      state.essays.unshift(...demos);
+      state.activeId = demos[0].id;
+      state.selectedNoteId = demos[0].annotations[0]?.id || null;
+      renderAll();
+      showToast('Loaded 2 realistic handwritten HKDSE demo essays!');
+    }
+
+    el.btnClearAll.addEventListener('click', () => {
+      if (!state.essays.length) return;
+      state.essays = [];
+      state.activeId = null;
+      state.selectedNoteId = null;
+      renderAll();
+      showToast('Queue cleared.');
+    });
+
+    // Canvas controls
+    el.togGrammar.addEventListener('click', () => { state.visibleCats.grammar = !state.visibleCats.grammar; renderAll(); });
+    el.togLogic.addEventListener('click', () => { state.visibleCats.logic = !state.visibleCats.logic; renderAll(); });
+    el.togStructure.addEventListener('click', () => { state.visibleCats.structure = !state.visibleCats.structure; renderAll(); });
+    el.selLabelMode.addEventListener('change', (e) => { state.labelMode = e.target.value; renderActiveEssay(); });
+
+    el.btnAddHighlight.addEventListener('click', () => setDrawMode(!state.drawMode));
+    el.btnCancelDraw.addEventListener('click', () => setDrawMode(false));
+
+    el.btnRotate.addEventListener('click', async () => {
+      const essay = getActiveEssay();
+      if (!essay) return;
+      await rotateImage90(essay);
+      renderAll();
+      showToast('Rotated 90° clockwise.');
+    });
+
+    el.btnZoomIn.addEventListener('click', () => {
+      state.zoomMode = 'custom';
+      state.zoom = Math.min(2.2, +(state.zoom + 0.2).toFixed(2));
+      applyZoom();
+    });
+    el.btnZoomOut.addEventListener('click', () => {
+      state.zoomMode = 'custom';
+      state.zoom = Math.max(0.5, +(state.zoom - 0.2).toFixed(2));
+      applyZoom();
+    });
+    el.btnZoomFit.addEventListener('click', () => {
+      state.zoomMode = 'fit';
+      state.zoom = 1;
+      applyZoom();
+    });
+
+    el.btnExportPng.addEventListener('click', exportAnnotatedPng);
+
+    // Click highlight box on image
+    el.overlayLayer.addEventListener('click', (e) => {
+      if (state.drawMode) return;
+      const box = e.target.closest('.hl-box');
+      if (box) {
+        selectNote(box.dataset.noteId, true, false);
+      }
+    });
+
+    // Right rail interactions
+    el.essayTitleInput.addEventListener('change', () => {
+      const essay = getActiveEssay();
+      if (essay && el.essayTitleInput.value.trim()) {
+        essay.name = el.essayTitleInput.value.trim();
+        renderQueue();
+      }
+    });
+
+    el.btnRegradeOne.addEventListener('click', () => {
+      const essay = getActiveEssay();
+      if (essay) gradeSingleEssay(essay);
+    });
+
+    el.btnToggleAllCopied.addEventListener('click', () => {
+      const essay = getActiveEssay();
+      if (!essay || !essay.annotations.length) return;
+      const allDone = essay.annotations.every(a => a.copied);
+      essay.annotations.forEach(a => { a.copied = !allDone; });
+      essay.overallCopied = !allDone;
+      renderAll();
+    });
+
+    document.querySelectorAll('.nfilter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.noteFilter = btn.dataset.nfilter;
+        renderActiveEssay();
+      });
+    });
+
+    el.chkOverallCopied.addEventListener('change', (e) => {
+      const essay = getActiveEssay();
+      if (essay) {
+        essay.overallCopied = e.target.checked;
+        el.overallCommentText.style.opacity = essay.overallCopied ? '0.5' : '1';
+      }
+    });
+
+    el.btnCopyOverall.addEventListener('click', async () => {
+      const essay = getActiveEssay();
+      if (!essay?.overallComment) return;
+      try {
+        await navigator.clipboard.writeText(essay.overallComment);
+        showToast('Overall comment copied!');
+      } catch { showToast('Copied!'); }
+    });
+
+    el.notesList.addEventListener('click', (e) => {
+      const editBtn = e.target.closest('[data-edit-note]');
+      if (editBtn) {
+        e.stopPropagation();
+        const essay = getActiveEssay();
+        if (essay) openEditNoteModal(essay.id, editBtn.dataset.editNote);
+        return;
+      }
+      const card = e.target.closest('.note-card');
+      if (card) {
+        selectNote(card.dataset.cardNoteId, false, true);
+      }
+    });
+
+    el.notesList.addEventListener('change', (e) => {
+      const chk = e.target.closest('[data-copy-chk]');
+      if (!chk) return;
+      const essay = getActiveEssay();
+      if (!essay) return;
+      const note = essay.annotations.find(a => a.id === chk.dataset.copyChk);
+      if (note) {
+        note.copied = chk.checked;
+        renderQueue();
+        renderActiveEssay();
+      }
+    });
+
+    el.btnCopyAllText.addEventListener('click', async () => {
+      const essay = getActiveEssay();
+      if (!essay) return;
+      const lines = [
+        `=== ${essay.name} ===`,
+        '',
+        ...essay.annotations.map((n, i) =>
+          `${i + 1}. [${n.subtype || n.category.toUpperCase()}] ${n.handcopy_note}` +
+          (n.quote ? `\n   Ref: "${n.quote}"` : '') +
+          (!state.handCopyMode && n.detail && n.detail !== n.handcopy_note ? `\n   Note: ${n.detail}` : '')
+        )
+      ];
+      if (essay.overallComment) {
+        lines.push('', `Overall Comment: ${essay.overallComment}`);
+      }
+      try {
+        await navigator.clipboard.writeText(lines.join('\n'));
+        showToast('Copied all English margin notes to clipboard!');
+      } catch {
+        showToast('Clipboard blocked in this preview; select text directly.');
+      }
+    });
+
+    // Edit note modal events
+    el.btnCloseEditModal.addEventListener('click', closeEditNoteModal);
+    el.btnCancelEdit.addEventListener('click', closeEditNoteModal);
+    el.btnSaveNote.addEventListener('click', () => {
+      if (!state.editingNote) return;
+      const { essayId, noteId, box_2d } = state.editingNote;
+      const essay = state.essays.find(e => e.id === essayId);
+      if (!essay) return;
+      const handcopy = el.editHandcopy.value.trim();
+      if (!handcopy) {
+        showToast('Please enter a short margin note.');
+        return;
+      }
+      const cat = el.editCat.value;
+      if (noteId) {
+        const note = essay.annotations.find(n => n.id === noteId);
+        if (note) {
+          note.category = cat;
+          note.quote = el.editQuote.value.trim();
+          note.handcopy_note = handcopy;
+          note.detail = el.editDetail.value.trim() || handcopy;
+          note.fix = el.editFix.value.trim();
+        }
+      } else {
+        const newNote = {
+          id: uid('note'),
+          category: cat,
+          subtype: CAT_META[cat].short,
+          quote: el.editQuote.value.trim(),
+          handcopy_note: handcopy,
+          detail: el.editDetail.value.trim() || handcopy,
+          fix: el.editFix.value.trim(),
+          copied: false,
+          box_2d
+        };
+        essay.annotations.push(newNote);
+        essay.annotations.sort((a, b) => a.box_2d[0] - b.box_2d[0] || a.box_2d[1] - b.box_2d[1]);
+        essay.status = 'done';
+        state.selectedNoteId = newNote.id;
+      }
+      closeEditNoteModal();
+      renderAll();
+      showToast('Margin note saved.');
+    });
+
+    el.btnDeleteNote.addEventListener('click', () => {
+      if (!state.editingNote?.noteId) return;
+      const { essayId, noteId } = state.editingNote;
+      const essay = state.essays.find(e => e.id === essayId);
+      if (essay) {
+        essay.annotations = essay.annotations.filter(n => n.id !== noteId);
+        if (state.selectedNoteId === noteId) state.selectedNoteId = essay.annotations[0]?.id || null;
+      }
+      closeEditNoteModal();
+      renderAll();
+      showToast('Note deleted.');
+    });
+
+    // Mobile tab switcher
+    el.mobTabImage.addEventListener('click', () => { state.mobileTab = 'image'; renderMobileLayout(); });
+    el.mobTabNotes.addEventListener('click', () => { state.mobileTab = 'notes'; renderMobileLayout(); });
+    window.addEventListener('resize', renderMobileLayout);
+
+    // Keyboard shortcuts for fast True Copy transcribing
+    window.addEventListener('keydown', (e) => {
+      if (e.target.matches('input, textarea, select')) return;
+      if (!el.settingsModal.classList.contains('hidden') || !el.editNoteModal.classList.contains('hidden')) {
+        if (e.key === 'Escape') { closeSettingsModal(); closeEditNoteModal(); }
+        return;
+      }
+      const essay = getActiveEssay();
+      if (!essay) return;
+      const notes = getFilteredNotes(essay);
+      const curIdx = notes.findIndex(n => n.id === state.selectedNoteId);
+
+      if (e.key === 'j' || e.key === 'J' || e.key === 'ArrowDown') {
+        if (!notes.length) return;
+        e.preventDefault();
+        const next = notes[(curIdx + 1) % notes.length];
+        selectNote(next.id, true, true);
+      } else if (e.key === 'k' || e.key === 'K' || e.key === 'ArrowUp') {
+        if (!notes.length) return;
+        e.preventDefault();
+        const prev = notes[(curIdx - 1 + notes.length) % notes.length];
+        selectNote(prev.id, true, true);
+      } else if (e.key === ' ') {
+        if (curIdx < 0) return;
+        e.preventDefault();
+        notes[curIdx].copied = !notes[curIdx].copied;
+        // Auto-advance to next uncopied note when ticking copied!
+        if (notes[curIdx].copied) {
+          const nextUncopied = notes.slice(curIdx + 1).find(n => !n.copied) || notes.find(n => !n.copied);
+          if (nextUncopied) state.selectedNoteId = nextUncopied.id;
+        }
+        renderQueue();
+        renderActiveEssay();
+      } else if (e.key === 'n' || e.key === 'N') {
+        const idx = state.essays.findIndex(x => x.id === state.activeId);
+        if (idx >= 0 && idx < state.essays.length - 1) {
+          state.activeId = state.essays[idx + 1].id;
+          state.selectedNoteId = state.essays[idx + 1].annotations[0]?.id || null;
+          renderAll();
+        }
+      } else if (e.key === 'p' || e.key === 'P') {
+        const idx = state.essays.findIndex(x => x.id === state.activeId);
+        if (idx > 0) {
+          state.activeId = state.essays[idx - 1].id;
+          state.selectedNoteId = state.essays[idx - 1].annotations[0]?.id || null;
+          renderAll();
+        }
+      }
+    });
+
+    // =========================================================================
+    // BOOTSTRAP WITH 2 BUILT-IN HANDWRITTEN DEMO ESSAYS
+    // =========================================================================
+    const initialDemos = createDemoEssays();
+    state.essays = initialDemos;
+    state.activeId = initialDemos[0].id;
+    state.selectedNoteId = initialDemos[0].annotations[0]?.id || null;
+    renderAll();
+  })();
+  </script>
+</body>
+</html>
