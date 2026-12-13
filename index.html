@@ -439,8 +439,10 @@
           <div>
             <label class="block font-semibold mb-1">AI Provider</label>
             <select id="cfgProvider" class="w-full px-2.5 py-2 rounded-lg border surface-border surface-bg text-xs outline-none">
-              <option value="gemini">Google Gemini (Recommended — best bounding boxes)</option>
-              <option value="openai">OpenAI (GPT-4o / GPT-4.1)</option>
+              <option value="gemini">Google AI Studio (Gemini 4 Hydrogen — 需非香港 IP / 開 VPN)</option>
+              <option value="vertex">Google Vertex AI Express Mode (香港免 VPN 官方直連)</option>
+              <option value="openrouter">OpenRouter (香港免 VPN · 支援 Gemini 4 Hydrogen)</option>
+              <option value="openai">OpenAI (GPT-4o / GPT-4.1 — 需開 VPN)</option>
             </select>
           </div>
           <div>
@@ -459,7 +461,7 @@
             <input id="cfgApiKey" type="password" placeholder="Paste your API key here..." class="flex-1 px-2.5 py-2 rounded-lg border surface-border surface-bg font-mono text-xs outline-none" />
             <button id="btnToggleKey" type="button" class="px-2.5 py-2 rounded-lg border surface-border surface-card font-medium cursor-pointer">Show</button>
           </div>
-          <p class="text-[11px] text-muted mt-1">Tip: Google Gemini 4 Hydrogen (gemini-4-hydrogen) supports the free tier, reads messy handwriting accurately, and returns exact highlight coordinates.</p>
+          <p class="text-[11px] text-muted mt-1">香港電話／iPad 免開 VPN 建議揀 <strong>Vertex AI Express Mode</strong> 或 <strong>OpenRouter</strong>；用 Google AI Studio 免費 Key 則需開 VPN（台灣／日本／新加坡）。</p>
         </div>
 
         <!-- Level, Density, Style -->
@@ -569,6 +571,18 @@
         { id: 'gemini-4-neon', label: 'Gemini 4 Neon (Flagship reasoning & deep DSE/IB analysis)' },
         { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon (Deepest reasoning)' },
         { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Ultra-low-cost high-volume batch)' }
+      ],
+      vertex: [
+        { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Default — HK No-VPN, fast & accurate)' },
+        { id: 'gemini-4-neon', label: 'Gemini 4 Neon (Flagship reasoning & deep DSE/IB analysis)' },
+        { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon (Deepest reasoning)' },
+        { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Ultra-low-cost batch)' }
+      ],
+      openrouter: [
+        { id: 'google/gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Default — HK No-VPN via OpenRouter)' },
+        { id: 'google/gemini-4-neon', label: 'Gemini 4 Neon (Deep reasoning via OpenRouter)' },
+        { id: 'google/gemini-4-carbon', label: 'Gemini 4 Carbon (Deepest reasoning via OpenRouter)' },
+        { id: 'openai/gpt-4o', label: 'OpenAI GPT-4o (via OpenRouter)' }
       ],
       openai: [
         { id: 'gpt-4o', label: 'GPT-4o (Strong vision & essay critique)' },
@@ -1411,8 +1425,11 @@ Return ONLY valid JSON matching this exact structure:
       const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
       const prompt = buildGradingPrompt(cfg);
 
-      if (cfg.provider === 'gemini') {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey.trim())}`;
+      if (cfg.provider === 'gemini' || cfg.provider === 'vertex') {
+        const isVertex = cfg.provider === 'vertex';
+        const url = isVertex
+          ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey.trim())}`
+          : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey.trim())}`;
         const isGemini4 = /^gemini-4/i.test(cfg.model || '');
         const generationConfig = isGemini4
           ? {
@@ -1442,7 +1459,7 @@ Return ONLY valid JSON matching this exact structure:
         });
         if (!res.ok) {
           const errText = await res.text();
-          throw new Error(`Gemini API ${res.status}: ${errText.slice(0, 180)}`);
+          throw new Error(`${isVertex ? 'Vertex AI' : 'Gemini API'} ${res.status}: ${errText.slice(0, 220)}`);
         }
         const json = await res.json();
         const parts = json?.candidates?.[0]?.content?.parts || [];
@@ -1454,10 +1471,20 @@ Return ONLY valid JSON matching this exact structure:
         if (!text) throw new Error('Empty response from Gemini API.');
         return parseModelJson(text);
       } else {
-        const url = 'https://api.openai.com/v1/chat/completions';
+        const isOpenRouter = cfg.provider === 'openrouter';
+        const url = isOpenRouter
+          ? 'https://openrouter.ai/api/v1/chat/completions'
+          : 'https://api.openai.com/v1/chat/completions';
+        const headers = {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${cfg.apiKey.trim()}`
+        };
+        if (isOpenRouter) {
+          headers['HTTP-Referer'] = window.location.origin || 'https://siuman1120-design.github.io/redpen-essay-marker/';
+          headers['X-Title'] = 'RedPen Studio';
+        }
         const body = {
           model: cfg.model,
-          temperature: 0.2,
           response_format: { type: 'json_object' },
           messages: [{
             role: 'user',
@@ -1467,21 +1494,21 @@ Return ONLY valid JSON matching this exact structure:
             ]
           }]
         };
+        if (!/^google\/gemini-4/i.test(cfg.model || '')) {
+          body.temperature = 0.2;
+        }
         const res = await fetch(url, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${cfg.apiKey.trim()}`
-          },
+          headers,
           body: JSON.stringify(body)
         });
         if (!res.ok) {
           const errText = await res.text();
-          throw new Error(`OpenAI API ${res.status}: ${errText.slice(0, 180)}`);
+          throw new Error(`${isOpenRouter ? 'OpenRouter' : 'OpenAI'} API ${res.status}: ${errText.slice(0, 220)}`);
         }
         const json = await res.json();
         const text = json?.choices?.[0]?.message?.content;
-        if (!text) throw new Error('Empty response from OpenAI API.');
+        if (!text) throw new Error('Empty response from API.');
         return parseModelJson(text);
       }
     }
@@ -1508,10 +1535,13 @@ Return ONLY valid JSON matching this exact structure:
         } else {
           essay.status = 'error';
           const isNetworkBlocked = /failed to fetch|networkerror|load failed/i.test(err.message || '');
-          essay.errorMsg = isNetworkBlocked
-            ? '預覽視窗限制咗外部 API 連線 — 請下載 redpen-essay-marker.html 落電腦／iPad 用 Chrome 或 Safari 直接打開即可連線改文！'
-            : err.message;
-          showToast(essay.errorMsg, 5500);
+          const isLocationBlocked = /location is not supported/i.test(err.message || '');
+          essay.errorMsg = isLocationBlocked
+            ? '香港 IP 未支援 Google AI Studio 直連 — 請開 VPN（台灣／日本／新加坡），或者撳「① 設定 API Key」轉用香港免 VPN 嘅 Vertex AI Express Mode 或 OpenRouter！'
+            : isNetworkBlocked
+              ? '預覽視窗限制咗外部 API 連線 — 請用 Chrome 或 Safari 直接打開網址即可連線改文！'
+              : err.message;
+          showToast(essay.errorMsg, 6000);
         }
       }
       renderAll();
@@ -1729,8 +1759,14 @@ Return ONLY valid JSON matching this exact structure:
     function renderHeaderState() {
       const hasKey = Boolean(state.config.apiKey && state.config.apiKey.trim());
       el.apiDot.style.background = hasKey ? '#16a34a' : '#d97706';
+      const providerNames = {
+        gemini: 'AI Studio',
+        vertex: 'Vertex AI',
+        openrouter: 'OpenRouter',
+        openai: 'OpenAI'
+      };
       el.modeBadge.textContent = hasKey
-        ? `${state.config.provider === 'gemini' ? 'Gemini' : 'OpenAI'} · ${state.config.model}`
+        ? `${providerNames[state.config.provider] || state.config.provider} · ${state.config.model}`
         : 'Demo Mode · Add API Key';
 
       const pendingCount = state.essays.filter(e => e.status === 'pending' || e.status === 'error').length;
@@ -2100,9 +2136,13 @@ Return ONLY valid JSON matching this exact structure:
       el.cfgModel.innerHTML = models.map(m =>
         `<option value="${m.id}" ${m.id === selectedModel ? 'selected' : ''}>${m.label}</option>`
       ).join('');
-      el.providerHint.textContent = provider === 'gemini'
-        ? 'Get a free key at aistudio.google.com'
-        : 'Get a key at platform.openai.com/api-keys';
+      const hints = {
+        gemini: 'aistudio.google.com (香港需開 VPN)',
+        vertex: 'console.cloud.google.com (Express Mode · 香港免 VPN)',
+        openrouter: 'openrouter.ai/keys (香港免 VPN · 支援 Gemini 4)',
+        openai: 'platform.openai.com/api-keys (香港需開 VPN)'
+      };
+      el.providerHint.textContent = hints[provider] || '';
     }
 
     function openSettingsModal(statusMsg = '') {
